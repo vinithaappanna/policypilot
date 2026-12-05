@@ -1,0 +1,143 @@
+"""Command line: run, show, approve, reject, edit, export, eval, site, demo."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import DEFAULT_AS_OF, DISCLAIMER, evalrun, gate, mapper, pipeline, render
+from .llm import HTTPChatModel, ModelError
+from .memos import MemoError, load_corpus
+
+COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo")
+
+
+def _parser():
+    p = argparse.ArgumentParser(prog="policypilot", description="Payer memo to backlog, with a human gate.")
+    p.add_argument("--memos", default=str(mapper.ROOT / "memos"))
+    p.add_argument("--map", default=None)
+    p.add_argument("--out", default="out")
+    p.add_argument("--as-of", default=DEFAULT_AS_OF)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run", help="run the agents and write proposals (nothing approved)")
+    r.add_argument("--live", action="store_true", help="let a live model reword the 'want' line")
+    sub.add_parser("show", help="print the backlog by status")
+    a = sub.add_parser("approve", help="approve stories as a named reviewer")
+    a.add_argument("ids", nargs="+")
+    a.add_argument("--reviewer", required=True)
+    a.add_argument("--override-critic", default=None, metavar="REASON")
+    j = sub.add_parser("reject", help="decline a story")
+    j.add_argument("id")
+    j.add_argument("--reviewer", required=True)
+    j.add_argument("--reason", required=True)
+    e = sub.add_parser("edit", help="edit a story field (re-checked by the critic)")
+    e.add_argument("id")
+    e.add_argument("--reviewer", required=True)
+    e.add_argument("--field", required=True)
+    e.add_argument("--value", required=True)
+    sub.add_parser("export", help="write backlog.md, traceability.csv and decision_log.md")
+    sub.add_parser("eval", help="score against the gold answers; exit 1 if a gate fails")
+    s = sub.add_parser("site", help="write the static HTML page")
+    s.add_argument("--file", default=str(mapper.ROOT / "docs" / "index.html"))
+    sub.add_parser("demo", help="run and print the proposals plus eval; approves nothing")
+    return p
+
+
+def _state_path(out):
+    return Path(out) / "review_state.json"
+
+
+def _fresh(args, model=None):
+    result = pipeline.run(args.memos, args.map, args.as_of, model)
+    return result, gate.ReviewState(result.stories, result.memos_by_id)
+
+
+def _loaded(args):
+    memos = {m.id: m for m in load_corpus(args.memos)}
+    return gate.ReviewState.load(_state_path(args.out), memos)
+
+
+def _print_groups(state, result=None):
+    g = state.groups()
+    print(f"# {DISCLAIMER}")
+    for key, title in (("accepted", "ACCEPTED"), ("awaiting", "AWAITING REVIEW"), ("blocked", "BLOCKED BY CRITIC"), ("declined", "DECLINED")):
+        print(f"\n{title} ({len(g[key])})")
+        for s in g[key]:
+            print(f"  {s.id}  WSJF {s.wsjf['score']:<5} {s.title}  [{s.memo_id}#{s.sid}]")
+    if result is not None and result.quarantined:
+        print("\nQUARANTINED (instruction-like memo text, not turned into work)")
+        for mid, sid, _t, pats in result.quarantined:
+            print(f"  {mid}#{sid}  {', '.join(pats)}")
+
+
+def _print_eval(report):
+    print("\nEVAL (invented memos, hand-written gold answers; a regression check, not a benchmark)")
+    for k, v in report["metrics"].items():
+        print(f"  {k:<26} {v}")
+    print(f"  {'critic mutants caught':<26} {report['counts']['mutants_caught']}/{report['counts']['mutants']}")
+    print("  gates: " + ("PASS" if report["passed"] else "FAIL " + ", ".join(report["failures"])))
+
+
+def main(argv=None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        if args.cmd == "run":
+            model = HTTPChatModel() if args.live else None
+            result, state = _fresh(args, model)
+            state.save(_state_path(args.out))
+            print(f"{len(result.stories)} stories proposed from {len(result.memos)} memos; nothing is approved yet.")
+            print(f"Saved {_state_path(args.out)}")
+            _print_groups(state, result)
+        elif args.cmd == "show":
+            _print_groups(_loaded(args))
+        elif args.cmd == "approve":
+            state = _loaded(args)
+            for sid in args.ids:
+                state.approve(sid, args.reviewer, args.override_critic)
+                print(f"approved {sid} by {args.reviewer}")
+            state.save(_state_path(args.out))
+        elif args.cmd == "reject":
+            state = _loaded(args)
+            state.reject(args.id, args.reviewer, args.reason)
+            state.save(_state_path(args.out))
+            print(f"declined {args.id} by {args.reviewer}")
+        elif args.cmd == "edit":
+            state = _loaded(args)
+            state.edit(args.id, args.reviewer, args.field, args.value)
+            state.save(_state_path(args.out))
+            print(f"edited {args.id}.{args.field}; critic: {state.stories[args.id].critic['verdict']}")
+        elif args.cmd == "export":
+            result = pipeline.run(args.memos, args.map, args.as_of)
+            state = _loaded(args)
+            out = Path(args.out)
+            (out / "backlog.md").write_text(render.backlog_md(state, result), encoding="utf-8")
+            (out / "traceability.csv").write_text(render.trace_csv(state), encoding="utf-8")
+            (out / "decision_log.md").write_text(render.log_md(state), encoding="utf-8")
+            print(f"wrote backlog.md, traceability.csv, decision_log.md in {out}")
+        elif args.cmd == "eval":
+            result, _ = _fresh(args)
+            report = evalrun.evaluate(result)
+            _print_eval(report)
+            if "--json" in (argv or sys.argv):
+                print(json.dumps(report, indent=2))
+            return 0 if report["passed"] else 1
+        elif args.cmd == "site":
+            result, state = _fresh(args)
+            report = evalrun.evaluate(result)
+            Path(args.file).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.file).write_text(render.site_html(state, result, report), encoding="utf-8")
+            print(f"wrote {args.file}")
+        elif args.cmd == "demo":
+            result, state = _fresh(args)
+            _print_groups(state, result)
+            _print_eval(evalrun.evaluate(result))
+            print("\nNothing is accepted. Approve with: python -m policypilot approve S-01 --reviewer YOUR_NAME")
+    except (MemoError, gate.GateError, ModelError, ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

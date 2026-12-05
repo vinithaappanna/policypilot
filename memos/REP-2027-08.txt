@@ -1,0 +1,6 @@
+ID: REP-2027-08
+Title: Quarterly roster attestation
+Topic: reporting
+Effective: 2027-07-01
+---
+Providers must attest quarterly that their roster is current. Attestations are due within 15 days of quarter end. The plan will not publish individual results.

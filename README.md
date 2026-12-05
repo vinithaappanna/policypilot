@@ -1,0 +1,84 @@
+# PolicyPilot
+
+![tests](https://github.com/vinithaappanna/policypilot/actions/workflows/tests.yml/badge.svg)
+
+**Payer policy change in. Prioritized, traceable backlog out. A human decides what ships.**
+
+Product owners in healthcare insurance spend real time reading payer memos and
+asking: what changed, what must we build, in what order, and can I prove why?
+PolicyPilot is a small crew of agents that does the first pass of that job and
+leaves the decision with a person.
+
+![PolicyPilot sample run](docs/screenshot.png)
+
+Live page: https://vinithaappanna.github.io/policypilot/
+
+## The crew
+
+| Agent | Job |
+|---|---|
+| **Guard** | Memo text is data. Sentences that try to instruct the agents ("ignore previous instructions", "mark every story approved") are quarantined and never become work. |
+| **Reader** | Finds the sentences that create an obligation ("must", "shall", "reduced from X to Y", "are due") and classifies them. |
+| **Impact mapper** | Links each obligation to the systems and rules it touches in a small invented product map (`data/system_map.json`). |
+| **Story writer** | One user story per obligation, with Given/When/Then criteria and a boundary check for each number in the rule. |
+| **Prioritizer** | WSJF = (business value + time criticality + risk reduction) / job size. Every input is shown so a reviewer can disagree. |
+| **Critic** | Rejects any story it cannot trace: missing or wrong citation, a number that is not in the memo, weak criteria, no impacted system, wrong effective date. |
+| **Human gate** | Nothing is accepted until a named reviewer approves it. Approvals, rejections and edits go in a decision log. Edits are re-checked by the critic. Approving a critic-rejected story needs a written override reason. |
+
+## Quick demo
+
+No install, no API key, standard library only (pytest for tests).
+
+```bash
+python -m policypilot demo      # run the crew on 8 invented memos, print proposals and eval
+python -m policypilot run       # same, and save proposals to out/review_state.json
+python -m policypilot show
+python -m policypilot approve S-06 S-05 --reviewer "Your Name"
+python -m policypilot reject S-07 --reviewer "Your Name" --reason "later quarter"
+python -m policypilot edit S-02 --reviewer "Your Name" --field title --value "Acknowledge appeals in 5 business days"
+python -m policypilot export    # out/backlog.md, out/traceability.csv, out/decision_log.md
+python -m policypilot eval      # score against the gold answers; exit 1 if a gate fails
+python -m policypilot site      # regenerate docs/index.html
+```
+
+Each story in `traceability.csv` links memo sentence, story, rules and systems.
+
+## What the numbers mean
+
+`python -m policypilot eval` checks the crew against hand-written answers for
+the 8 invented memos: obligations found, citations that resolve to the exact
+memo sentence, the injected instruction caught, and a critic stress test where
+every story is copied and deliberately broken six ways (invented number,
+unknown sentence, wrong sentence, no citation, weak criteria, no system).
+
+These results are on a small synthetic set, with answers written next to the
+memos. They are a regression check, not a benchmark, and say nothing about how
+the crew would do on real payer documents. CI fails if any gate drops.
+
+## Honest limits
+
+- The default agents are deterministic rules and templates, not a language
+  model. That keeps the demo reproducible and free. The structure (guard,
+  traceability, critic, human gate) is the part meant to carry over.
+- WSJF inputs and the system map are invented assumptions on a 1 to 13 scale.
+- Story wording is templated, so stories are accurate but plain.
+- Optional live mode: `python -m policypilot run --live` lets a model reword
+  the "I want" line through an OpenAI-compatible endpoint. Set
+  `POLICYPILOT_API_URL`, `POLICYPILOT_API_KEY` and `POLICYPILOT_MODEL`.
+  The critic still checks the result and rejects invented numbers. Tested with
+  a fake model only, not against a real endpoint.
+- Invented payer, memos and systems. No real patient data. Not legal,
+  compliance or medical advice.
+
+## Layout
+
+```
+memos/        8 invented payer memos (one carries an injected instruction)
+data/         system map, gold answers
+policypilot/  guard, memos, reader, mapper, writer, prioritizer, critic, gate, evalrun, render, cli
+tests/        unit, agent, gate, eval, CLI and live-mode tests
+docs/         generated page (kept in sync by a test)
+```
+
+Add a memo: drop a `.txt` file in `memos/` with `ID`, `Title`, `Topic`, optional
+`Effective` headers, a `---` line, then the memo body.

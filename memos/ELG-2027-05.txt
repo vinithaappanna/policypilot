@@ -1,0 +1,6 @@
+ID: ELG-2027-05
+Title: Eligibility verification before service
+Topic: eligibility
+Effective: 2027-06-01
+---
+Providers must verify member eligibility within 48 hours before each scheduled service. The portal will show the verification time stamp on the claim record. Claims with no verification on file will be rejected at intake.

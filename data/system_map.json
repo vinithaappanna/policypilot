@@ -1,0 +1,25 @@
+{
+  "note": "Invented map of a revenue cycle product. Not a real system.",
+  "systems": {
+    "intake": "Claim intake and scrubber",
+    "prior-auth": "Prior authorization tracker",
+    "edit-engine": "Claim edit engine",
+    "notices": "Letter and notice generator",
+    "appeals": "Appeals workflow",
+    "eligibility": "Eligibility checker",
+    "reporting": "Compliance reporting",
+    "worklist": "Billing worklists"
+  },
+  "rules": [
+    {"id": "R-INT-01", "system": "intake", "kinds": ["timely_filing", "eligibility"], "description": "Flag or reject claims that miss a payer intake requirement"},
+    {"id": "R-INT-02", "system": "intake", "kinds": ["telehealth"], "description": "Validate place of service codes at intake"},
+    {"id": "R-PA-01", "system": "prior-auth", "kinds": ["prior_auth"], "description": "Block scheduling without an active authorization"},
+    {"id": "R-PA-02", "system": "prior-auth", "kinds": ["prior_auth"], "description": "Track the decision turnaround clock"},
+    {"id": "R-EDT-01", "system": "edit-engine", "kinds": ["modifier", "telehealth"], "description": "Apply payer specific code and modifier edits"},
+    {"id": "R-NOT-01", "system": "notices", "kinds": ["notice", "prior_auth"], "description": "Denial and determination letter templates"},
+    {"id": "R-APL-01", "system": "appeals", "kinds": ["appeals", "timely_filing"], "description": "Calculate appeal and corrected claim deadlines"},
+    {"id": "R-ELG-01", "system": "eligibility", "kinds": ["eligibility"], "description": "Stamp the time of each eligibility check"},
+    {"id": "R-REP-01", "system": "reporting", "kinds": ["reporting"], "description": "Track attestations and due dates"},
+    {"id": "R-WRK-01", "system": "worklist", "kinds": ["timely_filing", "modifier", "appeals", "prior_auth"], "description": "Route at-risk work to billing worklists"}
+  ]
+}

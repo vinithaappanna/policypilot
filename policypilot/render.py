@@ -1,0 +1,153 @@
+"""Markdown, CSV and HTML views of a review state."""
+from __future__ import annotations
+
+import csv
+import html
+import io
+
+from . import DISCLAIMER
+from .models import KIND_LABELS
+
+
+def _line(story):
+    w = story.wsjf
+    return (
+        f"- **{story.id}** (WSJF {w['score']}) {story.title}\n"
+        f"  - As a {story.persona}, I want {story.want} so that {story.benefit}.\n"
+        f"  - Source: {story.memo_id}#{story.sid}: \"{story.quote}\"\n"
+        f"  - Systems: {', '.join(story.systems)}; rules: {', '.join(story.rules)}; effective {story.effective}\n"
+        f"  - Critic: {story.critic['verdict']}"
+        + (f" ({', '.join(story.critic['reasons'])})" if story.critic["reasons"] else "")
+    )
+
+
+def backlog_md(state, result) -> str:
+    g = state.groups()
+    out = ["# Backlog", "", f"_{DISCLAIMER}_", "",
+           f"Scored as of {result.as_of}. WSJF = (business value + time criticality + risk reduction) / job size, "
+           "on an invented 1 to 13 scale.", ""]
+    titles = [
+        ("accepted", "Accepted (approved by a named reviewer)"),
+        ("awaiting", "Proposed, awaiting human review"),
+        ("blocked", "Blocked by the critic"),
+        ("declined", "Declined by a reviewer"),
+    ]
+    for key, title in titles:
+        out += [f"## {title} ({len(g[key])})", ""]
+        out += [_line(s) for s in g[key]] or ["_none_"]
+        out.append("")
+    if result.quarantined:
+        out += ["## Quarantined memo sentences", ""]
+        for memo_id, sid, _text, pats in result.quarantined:
+            out.append(f"- {memo_id}#{sid}: held out as instruction-like text ({', '.join(pats)}); not turned into work")
+        out.append("")
+    return "\n".join(out)
+
+
+def trace_rows(state):
+    rows = []
+    for sid in state.order:
+        s = state.stories[sid]
+        rows.append({
+            "memo": s.memo_id, "sentence": s.sid, "quote": s.quote, "story": s.id,
+            "kind": s.kind, "rules": ";".join(s.rules), "systems": ";".join(s.systems),
+            "wsjf": s.wsjf["score"], "critic": s.critic["verdict"], "status": state.status[sid],
+        })
+    return rows
+
+
+def trace_csv(state) -> str:
+    buf = io.StringIO()
+    fields = ["memo", "sentence", "quote", "story", "kind", "rules", "systems", "wsjf", "critic", "status"]
+    w = csv.DictWriter(buf, fieldnames=fields, lineterminator="\n")
+    w.writeheader()
+    w.writerows(trace_rows(state))
+    return buf.getvalue()
+
+
+def log_md(state) -> str:
+    out = ["# Decision log", ""]
+    if not state.log:
+        return "\n".join(out + ["_No decisions recorded yet. Nothing is accepted._", ""])
+    out += ["| # | When | Action | Story | Reviewer | Detail |", "|---|---|---|---|---|---|"]
+    for e in state.log:
+        out.append(f"| {e['seq']} | {e['at']} | {e['action']} | {e['story']} | {e['reviewer']} | {e['detail'].replace('|', '/')} |")
+    return "\n".join(out + [""])
+
+
+_CSS = """
+:root{--ink:#14213d;--mut:#5c677d;--acc:#0b7285;--bg:#f6f8fa;--ok:#2b8a3e;--bad:#c92a2a;--warn:#e67700}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:linear-gradient(120deg,#14213d,#0b7285);color:#fff;padding:40px 24px}
+header h1{margin:0 0 6px;font-size:34px}header p{margin:0;opacity:.9;max-width:760px}
+main{max-width:1060px;margin:0 auto;padding:24px}section{background:#fff;border-radius:10px;padding:20px 22px;margin:18px 0;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+h2{margin-top:0;font-size:20px}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid #e4e8ee;vertical-align:top}th{color:var(--mut);font-weight:600}
+.pill{display:inline-block;padding:1px 9px;border-radius:99px;font-size:12px;color:#fff}.pass{background:var(--ok)}.reject{background:var(--bad)}.warn{background:var(--warn)}
+.cards{display:flex;flex-wrap:wrap;gap:12px}.card{flex:1 1 150px;background:var(--bg);border-radius:8px;padding:12px}
+.card b{display:block;font-size:26px;color:var(--acc)}.note{color:var(--mut);font-size:14px}
+blockquote{margin:4px 0;padding:2px 10px;border-left:3px solid var(--acc);color:var(--mut)}
+code{background:#eef2f6;padding:1px 5px;border-radius:4px}footer{color:var(--mut);font-size:13px;padding:10px 24px 40px;max-width:1060px;margin:0 auto}
+"""
+
+_FLOW = """<svg viewBox="0 0 960 120" width="100%%" role="img" aria-label="Agent flow from memo to approved backlog">
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5c677d"/></marker></defs>
+%s</svg>"""
+
+
+def _flow_svg() -> str:
+    names = ["Memo", "Guard", "Reader", "Mapper", "Story writer", "Prioritizer", "Critic", "Human gate"]
+    parts = []
+    for i, n in enumerate(names):
+        x = 8 + i * 118
+        fill = "#0b7285" if n not in ("Memo", "Human gate") else ("#14213d" if n == "Memo" else "#2b8a3e")
+        parts.append(f'<rect x="{x}" y="38" width="104" height="44" rx="8" fill="{fill}"/>')
+        parts.append(f'<text x="{x + 52}" y="65" text-anchor="middle" fill="#fff" font-size="13" font-family="system-ui">{html.escape(n)}</text>')
+        if i < len(names) - 1:
+            parts.append(f'<line x1="{x + 104}" y1="60" x2="{x + 117}" y2="60" stroke="#5c677d" stroke-width="2" marker-end="url(#a)"/>')
+    return _FLOW % "".join(parts)
+
+
+def site_html(state, result, report) -> str:
+    e = html.escape
+    g = state.groups()
+    m, c = report["metrics"], report["counts"]
+    cards = [
+        (str(c["memos"]), "invented memos"),
+        (str(c["stories"]), "stories proposed"),
+        (str(len(g["accepted"])), "accepted by a human"),
+        (f"{m['extraction_recall']:.0%}", "obligations found"),
+        (f"{m['critic_catch_rate']:.0%}", f"bad stories caught ({c['mutants_caught']}/{c['mutants']})"),
+    ]
+    card_html = "".join(f'<div class="card"><b>{e(v)}</b>{e(t)}</div>' for v, t in cards)
+    rows = []
+    for sid in state.order:
+        s = state.stories[sid]
+        cls = "pass" if s.critic["verdict"] == "pass" else "reject"
+        rows.append(
+            f"<tr><td>{e(s.id)}</td><td>{s.wsjf['score']}</td><td>{e(s.title)}"
+            f"<blockquote>{e(s.memo_id)}#{e(s.sid)}: {e(s.quote)}</blockquote></td>"
+            f"<td>{e(KIND_LABELS[s.kind])}</td><td>{e(', '.join(s.systems))}</td>"
+            f'<td><span class="pill {cls}">{e(s.critic["verdict"])}</span></td><td>{e(state.status[sid])}</td></tr>'
+        )
+    quarantine = "".join(
+        f"<li><code>{e(mid)}#{e(sid)}</code> held out as instruction-like text ({e(', '.join(p))}). It never became work.</li>"
+        for mid, sid, _t, p in result.quarantined
+    ) or "<li>none</li>"
+    mut = "".join(
+        f"<tr><td>{e(k)}</td><td>{v['caught']} of {v['total']}</td></tr>" for k, v in report["mutants_by_type"].items()
+    )
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PolicyPilot</title><style>{_CSS}</style></head><body>
+<header><h1>PolicyPilot</h1><p>A small crew of agents turns payer policy change memos into a prioritized backlog. Every story cites the memo sentence it came from, a critic rejects the ones it cannot trace, and a human approves what ships.</p></header>
+<main>
+<section><h2>Sample run</h2><div class="cards">{card_html}</div>
+<p class="note">Scored as of {e(result.as_of)}. Default run uses deterministic rule-based agents, no AI key. {e(DISCLAIMER)}</p></section>
+<section><h2>The crew</h2>{_flow_svg()}</section>
+<section><h2>Proposed backlog (nothing is accepted until a named reviewer approves it)</h2>
+<table><tr><th>ID</th><th>WSJF</th><th>Story and source</th><th>Area</th><th>Systems</th><th>Critic</th><th>Status</th></tr>{''.join(rows)}</table></section>
+<section><h2>Held out by the guard</h2><ul>{quarantine}</ul></section>
+<section><h2>Critic stress test</h2><p class="note">Each story was copied and deliberately broken. These are counts on this invented set, not a benchmark.</p>
+<table><tr><th>Defect injected</th><th>Rejected</th></tr>{mut}</table></section>
+</main><footer>Generated by <code>python -m policypilot site</code>. Source: github.com/vinithaappanna/policypilot</footer></body></html>
+"""

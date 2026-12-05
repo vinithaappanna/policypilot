@@ -1,0 +1,6 @@
+ID: MOD-2027-03
+Title: Modifier 25 claim edit
+Topic: modifier
+Effective: 2027-02-15
+---
+A new claim edit applies when an evaluation and management service and a procedure are billed for the same patient on the same day. The E/M line must carry modifier 25. Claims without the modifier will be denied automatically. Providers must keep documentation that supports a separate and significant E/M service. Questions can be sent to the provider relations team.

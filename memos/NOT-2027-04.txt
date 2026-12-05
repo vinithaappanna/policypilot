@@ -1,0 +1,6 @@
+ID: NOT-2027-04
+Title: Member letter language standard
+Topic: notice
+Effective: 2027-05-01
+---
+Denial letters must be written in plain language at or below an 8th grade reading level. Letters must be available in the member preferred language when it is on file. The plan will publish monthly counts of letters sent by language. Providers who generate their own patient letters shall follow the same standard.

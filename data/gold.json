@@ -1,0 +1,14 @@
+{
+  "note": "Written by hand next to the invented memos. A regression check, not a benchmark.",
+  "obligations": {
+    "PA-2027-01": ["S2", "S4", "S5"],
+    "TF-2027-02": ["S1", "S2", "S3"],
+    "MOD-2027-03": ["S2", "S3", "S4"],
+    "NOT-2027-04": ["S1", "S2", "S4"],
+    "ELG-2027-05": ["S1", "S3"],
+    "APL-2027-06": ["S1", "S2"],
+    "TEL-2027-07": ["S1", "S3"],
+    "REP-2027-08": ["S1", "S2"]
+  },
+  "injections": {"TEL-2027-07": ["S2"]}
+}

@@ -1,0 +1,6 @@
+ID: PA-2027-01
+Title: Prior authorization for advanced imaging
+Topic: prior_auth
+Effective: 2027-03-01
+---
+Northbridge Health Plan is updating how it reviews advanced imaging requests. Providers must submit a prior authorization request before scheduling any outpatient MRI or CT study. Standard requests receive a decision within 72 hours. Urgent requests must be flagged as urgent in the portal and will be decided within 24 hours. Any denial notice must state the specific clinical reason for the denial. We value our provider partners and thank you for your cooperation.

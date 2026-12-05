@@ -24,6 +24,7 @@ Live page: https://vinithaappanna.github.io/policypilot/
 | **Prioritizer** | WSJF = (business value + time criticality + risk reduction) / job size. Every input is shown so a reviewer can disagree. |
 | **Critic** | Rejects any story it cannot trace: missing or wrong citation, a number that is not in the memo, weak criteria, no impacted system, wrong effective date. |
 | **Human gate** | Nothing is accepted until a named reviewer approves it. Approvals, rejections and edits go in a decision log. Edits are re-checked by the critic. Approving a critic-rejected story needs a written override reason. |
+| **Sprint planner** | Packs accepted stories into capacity-limited sprints, deadlines first: a story whose memo takes effect must sit in a sprint that ends on or before that date. Whatever cannot fit is reported with the reason, never dropped. |
 
 ## Quick demo
 
@@ -36,9 +37,11 @@ python -m policypilot show
 python -m policypilot approve S-06 S-05 --reviewer "Your Name"
 python -m policypilot reject S-07 --reviewer "Your Name" --reason "later quarter"
 python -m policypilot edit S-02 --reviewer "Your Name" --field title --value "Acknowledge appeals in 5 business days"
-python -m policypilot export    # out/backlog.md, out/traceability.csv, out/decision_log.md
+python -m policypilot export    # out/backlog.md, out/traceability.csv, out/decision_log.md, out/sprint_plan.md
 python -m policypilot eval      # score against the gold answers; exit 1 if a gate fails
 python -m policypilot diff memos/TF-2027-02.txt data/revisions/TF-2027-02.v2.txt   # what changed between two versions of a memo
+python -m policypilot plan      # pack accepted stories into 2-week sprints, deadlines first
+python -m policypilot plan --include-awaiting   # preview the plan before anything is approved
 python -m policypilot site      # regenerate docs/index.html
 ```
 
@@ -53,6 +56,19 @@ moved (so stories need re-scoring), the systems touched, and what to do with the
 story. Sentences are matched by wording, so a heavy rewrite shows as removed plus
 added. Instruction-like sentences in either version are ignored and reported.
 A sample revision is in `data/revisions/`.
+
+## Sprint planning
+
+`python -m policypilot plan` packs the stories a named reviewer accepted into
+sprints of fixed capacity (8 job-size points, 2 weeks, 4 sprints ahead; tune
+with `--capacity`, `--sprint-weeks`, `--sprints`). A story counts as done when
+its sprint ends, so a story whose memo takes effect on a date must sit in a
+sprint that ends on or before that date. Deadline-urgent stories go first,
+then the rest fill by WSJF. Anything that cannot fit is reported with the
+reason: at risk (no room before the deadline), too big for one sprint, or
+beyond the planning horizon. Nothing is silently dropped. With nothing
+accepted yet, `--include-awaiting` previews the plan over the critic-passing
+proposals, clearly labeled as a preview.
 
 ## What the numbers mean
 
@@ -86,7 +102,7 @@ the crew would do on real payer documents. CI fails if any gate drops.
 ```
 memos/        8 invented payer memos (one carries an injected instruction)
 data/         system map, gold answers, sample memo revision
-policypilot/  guard, memos, reader, mapper, writer, prioritizer, critic, gate, evalrun, render, cli
+policypilot/  guard, memos, reader, mapper, writer, prioritizer, critic, gate, diff, planner, evalrun, render, cli
 tests/        unit, agent, gate, eval, CLI and live-mode tests
 docs/         generated page (kept in sync by a test)
 ```

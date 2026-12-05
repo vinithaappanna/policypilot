@@ -1,4 +1,4 @@
-"""Command line: run, show, approve, reject, edit, export, eval, site, demo."""
+"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan."""
 from __future__ import annotations
 
 import argparse
@@ -6,11 +6,11 @@ import json
 import sys
 from pathlib import Path
 
-from . import DEFAULT_AS_OF, DISCLAIMER, evalrun, gate, mapper, pipeline, render
+from . import DEFAULT_AS_OF, DISCLAIMER, evalrun, gate, mapper, pipeline, planner, render
 from .llm import HTTPChatModel, ModelError
 from .memos import MemoError, load_corpus
 
-COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff")
+COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan")
 
 
 def _parser():
@@ -43,6 +43,12 @@ def _parser():
     d = sub.add_parser("diff", help="compare two versions of one memo and list what the backlog must change")
     d.add_argument("old")
     d.add_argument("new")
+    pl = sub.add_parser("plan", help="pack accepted stories into capacity-limited sprints, deadlines first")
+    pl.add_argument("--capacity", type=int, default=8, help="job-size points one sprint can carry")
+    pl.add_argument("--sprint-weeks", type=int, default=2)
+    pl.add_argument("--sprints", type=int, default=4, help="how many sprints to plan ahead")
+    pl.add_argument("--include-awaiting", action="store_true",
+                    help="preview: also plan critic-passing stories still awaiting review")
     sub.add_parser("demo", help="run and print the proposals plus eval; approves nothing")
     return p
 
@@ -117,7 +123,8 @@ def main(argv=None) -> int:
             (out / "backlog.md").write_text(render.backlog_md(state, result), encoding="utf-8")
             (out / "traceability.csv").write_text(render.trace_csv(state), encoding="utf-8")
             (out / "decision_log.md").write_text(render.log_md(state), encoding="utf-8")
-            print(f"wrote backlog.md, traceability.csv, decision_log.md in {out}")
+            (out / "sprint_plan.md").write_text(render.plan_md(state), encoding="utf-8")
+            print(f"wrote backlog.md, traceability.csv, decision_log.md, sprint_plan.md in {out}")
         elif args.cmd == "eval":
             result, _ = _fresh(args)
             report = evalrun.evaluate(result)
@@ -137,6 +144,18 @@ def main(argv=None) -> int:
             old = parse_memo(Path(args.old).read_text(encoding="utf-8"), source=args.old)
             new = parse_memo(Path(args.new).read_text(encoding="utf-8"), source=args.new)
             print(memodiff.render_text(memodiff.diff_memos(old, new, mapper.load_map(args.map))))
+        elif args.cmd == "plan":
+            state = _loaded(args)
+            g = state.groups()
+            stories, preview = list(g["accepted"]), False
+            if args.include_awaiting:
+                stories += g["awaiting"]  # proposed stories the critic passed
+                preview = True
+            if not stories:
+                print("No accepted stories to plan. Approve some first, or preview with --include-awaiting.")
+            else:
+                print(planner.render_text(
+                    planner.plan(stories, args.capacity, args.sprint_weeks, args.sprints), preview=preview))
         elif args.cmd == "demo":
             result, state = _fresh(args)
             _print_groups(state, result)

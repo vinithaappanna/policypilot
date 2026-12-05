@@ -5,7 +5,7 @@ import csv
 import html
 import io
 
-from . import DISCLAIMER
+from . import DISCLAIMER, planner
 from .models import KIND_LABELS
 
 
@@ -65,6 +65,45 @@ def trace_csv(state) -> str:
     return buf.getvalue()
 
 
+def plan_md(state, capacity=8, sprint_weeks=2, n_sprints=4) -> str:
+    from . import planner as pl
+
+    accepted = state.groups()["accepted"]
+    out = ["# Sprint plan", ""]
+    if not accepted:
+        return "\n".join(out + ["_No accepted stories yet. Nothing is planned until a named reviewer approves it._", ""])
+    p = pl.plan(accepted, capacity, sprint_weeks, n_sprints)
+    out.append(
+        f"Accepted stories packed deadlines-first into {sprint_weeks}-week sprints "
+        f"at {capacity} points each, starting {p['start']}. A story is done when its sprint ends."
+    )
+    out.append("")
+    for sp in p["sprints"]:
+        out.append(f"## Sprint {sp['index'] + 1} ({sp['start']} to {sp['end']}), {sp['points']}/{p['capacity']} points")
+        out.append("")
+        for s, why in sp["stories"]:
+            out.append(f"- **{s.id}** ({s.wsjf['job_size']} pts, WSJF {s.wsjf['score']}) {s.title} ({why})")
+        if not sp["stories"]:
+            out.append("_empty_")
+        out.append("")
+    if p["at_risk"]:
+        out += ["## At risk (cannot finish before the memo takes effect)", ""]
+        for s, why in p["at_risk"]:
+            out.append(f"- **{s.id}** {s.title}: {why}")
+        out.append("")
+    if p["too_big"]:
+        out += ["## Too big for one sprint (split the story or raise capacity)", ""]
+        for s in p["too_big"]:
+            out.append(f"- **{s.id}** ({s.wsjf['job_size']} pts) {s.title}")
+        out.append("")
+    if p["beyond_horizon"]:
+        out += ["## Beyond the planning horizon", ""]
+        for s in p["beyond_horizon"]:
+            out.append(f"- **{s.id}** ({s.wsjf['job_size']} pts, WSJF {s.wsjf['score']}) {s.title}")
+        out.append("")
+    return "\n".join(out)
+
+
 def log_md(state) -> str:
     out = ["# Decision log", ""]
     if not state.log:
@@ -90,13 +129,13 @@ blockquote{margin:4px 0;padding:2px 10px;border-left:3px solid var(--acc);color:
 code{background:#eef2f6;padding:1px 5px;border-radius:4px}footer{color:var(--mut);font-size:13px;padding:10px 24px 40px;max-width:1060px;margin:0 auto}
 """
 
-_FLOW = """<svg viewBox="0 0 960 120" width="100%%" role="img" aria-label="Agent flow from memo to approved backlog">
+_FLOW = """<svg viewBox="0 0 1070 120" width="100%%" role="img" aria-label="Agent flow from memo to approved backlog to sprint plan">
 <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5c677d"/></marker></defs>
 %s</svg>"""
 
 
 def _flow_svg() -> str:
-    names = ["Memo", "Guard", "Reader", "Mapper", "Story writer", "Prioritizer", "Critic", "Human gate"]
+    names = ["Memo", "Guard", "Reader", "Mapper", "Story writer", "Prioritizer", "Critic", "Human gate", "Sprint plan"]
     parts = []
     for i, n in enumerate(names):
         x = 8 + i * 118
@@ -130,6 +169,50 @@ def site_html(state, result, report) -> str:
             f"<td>{e(KIND_LABELS[s.kind])}</td><td>{e(', '.join(s.systems))}</td>"
             f'<td><span class="pill {cls}">{e(s.critic["verdict"])}</span></td><td>{e(state.status[sid])}</td></tr>'
         )
+    if g["accepted"]:
+        plan_stories, preview = g["accepted"], False
+    else:
+        plan_stories, preview = g["awaiting"], True  # critic-passing proposals, labeled as a preview
+    sp = planner.plan(plan_stories, 8, 2, 4) if plan_stories else None
+    if sp:
+        sprint_rows = "".join(
+            f"<tr><td>Sprint {one['index'] + 1}</td><td>{one['start']} to {one['end']}</td>"
+            f"<td>{one['points']}/{sp['capacity']}</td><td>"
+            + "".join(
+                f"<div>{e(s.id)} ({s.wsjf['job_size']} pts, WSJF {s.wsjf['score']}) {e(s.title)} "
+                f"<span class=\"note\">{e(why)}</span></div>"
+                for s, why in one["stories"]
+            )
+            + "</td></tr>"
+            for one in sp["sprints"]
+        )
+        plan_flags = "".join(
+            f"<li><span class=\"pill warn\">at risk</span> {e(s.id)} {e(s.title)}: {e(why)}</li>"
+            for s, why in sp["at_risk"]
+        ) + "".join(
+            f"<li><span class=\"pill warn\">too big</span> {e(s.id)} ({s.wsjf['job_size']} pts) {e(s.title)}: split it or raise capacity</li>"
+            for s in sp["too_big"]
+        ) + "".join(
+            f"<li>{e(s.id)} ({s.wsjf['job_size']} pts, WSJF {s.wsjf['score']}) {e(s.title)} fits beyond the 4-sprint horizon</li>"
+            for s in sp["beyond_horizon"]
+        )
+        plan_note = (
+            "Preview: nothing is accepted yet, so this plans the critic-passing proposals. "
+            "<code>python -m policypilot plan</code> uses accepted stories only. "
+            if preview else
+            "Accepted stories only, packed by <code>python -m policypilot plan</code>. "
+        )
+        plan_section = (
+            f'<section><h2>Sprint plan{" (preview)" if preview else ""}</h2>'
+            f'<p class="note">{plan_note}Two-week sprints at 8 points each, deadlines first: a story is done when its '
+            f'sprint ends, and a story whose memo takes effect must sit in a sprint that ends on or before that date. '
+            f'Whatever cannot fit is flagged, not dropped.</p>'
+            f'<table><tr><th>Sprint</th><th>Dates</th><th>Points</th><th>Stories</th></tr>{sprint_rows}</table>'
+            + (f"<ul>{plan_flags}</ul>" if plan_flags else "")
+            + "</section>"
+        )
+    else:
+        plan_section = ""
     quarantine = "".join(
         f"<li><code>{e(mid)}#{e(sid)}</code> held out as instruction-like text ({e(', '.join(p))}). It never became work.</li>"
         for mid, sid, _t, p in result.quarantined
@@ -146,6 +229,7 @@ def site_html(state, result, report) -> str:
 <section><h2>The crew</h2>{_flow_svg()}</section>
 <section><h2>Proposed backlog (nothing is accepted until a named reviewer approves it)</h2>
 <table><tr><th>ID</th><th>WSJF</th><th>Story and source</th><th>Area</th><th>Systems</th><th>Critic</th><th>Status</th></tr>{''.join(rows)}</table></section>
+{plan_section}
 <section><h2>Held out by the guard</h2><ul>{quarantine}</ul></section>
 <section><h2>Critic stress test</h2><p class="note">Each story was copied and deliberately broken. These are counts on this invented set, not a benchmark.</p>
 <table><tr><th>Defect injected</th><th>Rejected</th></tr>{mut}</table></section>

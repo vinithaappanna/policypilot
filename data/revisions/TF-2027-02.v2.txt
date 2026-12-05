@@ -1,0 +1,6 @@
+ID: TF-2027-02
+Title: Timely filing limit change
+Topic: timely_filing
+Effective: 2027-05-01
+---
+The timely filing limit for professional claims is reduced from 180 days to 90 days from the date of service. Corrected claims must be received within 60 days of the original remittance date. Providers must resubmit rejected claims within 30 days of the rejection notice. Institutional claims are not affected by this change.

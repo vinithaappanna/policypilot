@@ -10,7 +10,7 @@ from . import DEFAULT_AS_OF, DISCLAIMER, evalrun, gate, mapper, pipeline, render
 from .llm import HTTPChatModel, ModelError
 from .memos import MemoError, load_corpus
 
-COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo")
+COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff")
 
 
 def _parser():
@@ -40,6 +40,9 @@ def _parser():
     sub.add_parser("eval", help="score against the gold answers; exit 1 if a gate fails")
     s = sub.add_parser("site", help="write the static HTML page")
     s.add_argument("--file", default=str(mapper.ROOT / "docs" / "index.html"))
+    d = sub.add_parser("diff", help="compare two versions of one memo and list what the backlog must change")
+    d.add_argument("old")
+    d.add_argument("new")
     sub.add_parser("demo", help="run and print the proposals plus eval; approves nothing")
     return p
 
@@ -128,6 +131,12 @@ def main(argv=None) -> int:
             Path(args.file).parent.mkdir(parents=True, exist_ok=True)
             Path(args.file).write_text(render.site_html(state, result, report), encoding="utf-8")
             print(f"wrote {args.file}")
+        elif args.cmd == "diff":
+            from . import diff as memodiff
+            from .memos import parse_memo
+            old = parse_memo(Path(args.old).read_text(encoding="utf-8"), source=args.old)
+            new = parse_memo(Path(args.new).read_text(encoding="utf-8"), source=args.new)
+            print(memodiff.render_text(memodiff.diff_memos(old, new, mapper.load_map(args.map))))
         elif args.cmd == "demo":
             result, state = _fresh(args)
             _print_groups(state, result)

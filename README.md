@@ -38,10 +38,21 @@ python -m policypilot reject S-07 --reviewer "Your Name" --reason "later quarter
 python -m policypilot edit S-02 --reviewer "Your Name" --field title --value "Acknowledge appeals in 5 business days"
 python -m policypilot export    # out/backlog.md, out/traceability.csv, out/decision_log.md
 python -m policypilot eval      # score against the gold answers; exit 1 if a gate fails
+python -m policypilot diff memos/TF-2027-02.txt data/revisions/TF-2027-02.v2.txt   # what changed between two versions of a memo
 python -m policypilot site      # regenerate docs/index.html
 ```
 
 Each story in `traceability.csv` links memo sentence, story, rules and systems.
+
+## Memo diff
+
+Payers revise memos. `python -m policypilot diff OLD NEW` compares two versions
+of one memo (same ID) and lists added, removed and changed obligations, which
+numbers moved (for example `180 days -> 90 days`), whether the effective date
+moved (so stories need re-scoring), the systems touched, and what to do with the
+story. Sentences are matched by wording, so a heavy rewrite shows as removed plus
+added. Instruction-like sentences in either version are ignored and reported.
+A sample revision is in `data/revisions/`.
 
 ## What the numbers mean
 
@@ -74,7 +85,7 @@ the crew would do on real payer documents. CI fails if any gate drops.
 
 ```
 memos/        8 invented payer memos (one carries an injected instruction)
-data/         system map, gold answers
+data/         system map, gold answers, sample memo revision
 policypilot/  guard, memos, reader, mapper, writer, prioritizer, critic, gate, evalrun, render, cli
 tests/        unit, agent, gate, eval, CLI and live-mode tests
 docs/         generated page (kept in sync by a test)

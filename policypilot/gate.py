@@ -87,6 +87,10 @@ class ReviewState:
         story.critic = critic.review(story, self.memos_by_id)  # edits get re-checked
         self._log("edit", sid, reviewer, f"{field_name}: {old!r} -> {value.strip()!r}; critic {story.critic['verdict']}")
 
+    def note(self, action, sid, reviewer, detail=""):
+        """Append a non-decision event (for example a memo refresh) to the log."""
+        self._log(action, sid, self._need_reviewer(reviewer), detail)
+
     def groups(self):
         out = {"accepted": [], "awaiting": [], "blocked": [], "declined": []}
         for sid in self.order:

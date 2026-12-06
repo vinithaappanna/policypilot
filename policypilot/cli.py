@@ -1,4 +1,4 @@
-"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan."""
+"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh."""
 from __future__ import annotations
 
 import argparse
@@ -6,11 +6,11 @@ import json
 import sys
 from pathlib import Path
 
-from . import DEFAULT_AS_OF, DISCLAIMER, evalrun, gate, mapper, pipeline, planner, render
+from . import DEFAULT_AS_OF, DISCLAIMER, evalrun, gate, mapper, pipeline, planner, render, revision
 from .llm import HTTPChatModel, ModelError
 from .memos import MemoError, load_corpus
 
-COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan")
+COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan", "refresh")
 
 
 def _parser():
@@ -49,6 +49,8 @@ def _parser():
     pl.add_argument("--sprints", type=int, default=4, help="how many sprints to plan ahead")
     pl.add_argument("--include-awaiting", action="store_true",
                     help="preview: also plan critic-passing stories still awaiting review")
+    f = sub.add_parser("refresh", help="intake a revised memo: replace it in the corpus, re-run, carry decisions by citation")
+    f.add_argument("new_memo", help="path to the revised memo file (same memo id)")
     sub.add_parser("demo", help="run and print the proposals plus eval; approves nothing")
     return p
 
@@ -156,6 +158,9 @@ def main(argv=None) -> int:
             else:
                 print(planner.render_text(
                     planner.plan(stories, args.capacity, args.sprint_weeks, args.sprints), preview=preview))
+        elif args.cmd == "refresh":
+            report = revision.refresh(args.memos, args.map, _state_path(args.out), args.new_memo, args.as_of)
+            print(revision.render_text(report))
         elif args.cmd == "demo":
             result, state = _fresh(args)
             _print_groups(state, result)

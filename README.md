@@ -40,6 +40,7 @@ python -m policypilot edit S-02 --reviewer "Your Name" --field title --value "Ac
 python -m policypilot export    # out/backlog.md, out/traceability.csv, out/decision_log.md, out/sprint_plan.md
 python -m policypilot eval      # score against the gold answers; exit 1 if a gate fails
 python -m policypilot diff memos/TF-2027-02.txt data/revisions/TF-2027-02.v2.txt   # what changed between two versions of a memo
+python -m policypilot ingest payer-memo.pdf --id PA-2027-09 --title "Prior auth update" --topic prior_auth --effective 2027-03-01
 python -m policypilot refresh data/revisions/TF-2027-02.v2.txt   # intake the revision, carry decisions by citation
 python -m policypilot plan      # pack accepted stories into 2-week sprints, deadlines first
 python -m policypilot plan --include-awaiting   # preview the plan before anything is approved
@@ -67,6 +68,16 @@ A reworded sentence or a moved date re-proposes the story for a fresh
 decision, obligations the revision removed retire with their history, and new
 obligations arrive as fresh proposals. Every carry, re-proposal and
 retirement is written to the decision log.
+
+## Reading memos from PDF
+
+Real payer memos arrive as PDFs. `python -m policypilot ingest memo.pdf --id ...
+--title ... --topic ... [--effective YYYY-MM-DD]` extracts the text (with
+pypdf, the one optional dependency: `pip install pypdf`), checks the result
+like any other memo, and writes a memo file into the corpus for the next
+`run`. Text that tries to instruct the agents is quarantined by the guard
+exactly as with a typed memo. A scanned image PDF has no text to extract and
+is refused with a plain message, not OCR-guessed.
 
 ## Sprint planning
 
@@ -113,7 +124,7 @@ the crew would do on real payer documents. CI fails if any gate drops.
 ```
 memos/        8 invented payer memos (one carries an injected instruction)
 data/         system map, gold answers, sample memo revision
-policypilot/  guard, memos, reader, mapper, writer, prioritizer, critic, gate, diff, revision, planner, evalrun, render, cli
+policypilot/  guard, memos, reader, mapper, writer, prioritizer, critic, gate, diff, revision, planner, pdf, evalrun, render, cli
 tests/        unit, agent, gate, eval, CLI and live-mode tests
 docs/         generated page (kept in sync by a test)
 ```

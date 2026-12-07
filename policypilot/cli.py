@@ -1,4 +1,4 @@
-"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh."""
+"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest."""
 from __future__ import annotations
 
 import argparse
@@ -6,11 +6,12 @@ import json
 import sys
 from pathlib import Path
 
-from . import DEFAULT_AS_OF, DISCLAIMER, evalrun, gate, mapper, pipeline, planner, render, revision
+from . import DEFAULT_AS_OF, DISCLAIMER, evalrun, gate, mapper, pdf, pipeline, planner, render, revision
 from .llm import HTTPChatModel, ModelError
-from .memos import MemoError, load_corpus
+from .memos import MemoError, load_corpus, parse_memo
+from .models import KINDS
 
-COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan", "refresh")
+COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan", "refresh", "ingest")
 
 
 def _parser():
@@ -51,6 +52,12 @@ def _parser():
                     help="preview: also plan critic-passing stories still awaiting review")
     f = sub.add_parser("refresh", help="intake a revised memo: replace it in the corpus, re-run, carry decisions by citation")
     f.add_argument("new_memo", help="path to the revised memo file (same memo id)")
+    g = sub.add_parser("ingest", help="turn a payer memo PDF into a memo file in the corpus (needs pypdf)")
+    g.add_argument("pdf")
+    g.add_argument("--id", required=True, help="memo id, for example PA-2027-09")
+    g.add_argument("--title", required=True)
+    g.add_argument("--topic", required=True, choices=KINDS)
+    g.add_argument("--effective", default=None, help="YYYY-MM-DD")
     sub.add_parser("demo", help="run and print the proposals plus eval; approves nothing")
     return p
 
@@ -142,7 +149,6 @@ def main(argv=None) -> int:
             print(f"wrote {args.file}")
         elif args.cmd == "diff":
             from . import diff as memodiff
-            from .memos import parse_memo
             old = parse_memo(Path(args.old).read_text(encoding="utf-8"), source=args.old)
             new = parse_memo(Path(args.new).read_text(encoding="utf-8"), source=args.new)
             print(memodiff.render_text(memodiff.diff_memos(old, new, mapper.load_map(args.map))))
@@ -161,6 +167,25 @@ def main(argv=None) -> int:
         elif args.cmd == "refresh":
             report = revision.refresh(args.memos, args.map, _state_path(args.out), args.new_memo, args.as_of)
             print(revision.render_text(report))
+        elif args.cmd == "ingest":
+            text = pdf.extract_text(args.pdf)
+            head = f"ID: {args.id}\nTitle: {args.title}\nTopic: {args.topic}\n"
+            if args.effective:
+                head += f"Effective: {args.effective}\n"
+            memo_text = head + "---\n" + text
+            memo = parse_memo(memo_text, source=args.pdf)  # validate before writing anything
+            folder = Path(args.memos)
+            existing = {parse_memo(p.read_text(encoding="utf-8"), source=p.name).id
+                        for p in sorted(folder.glob("*.txt"))}
+            if memo.id in existing:
+                raise MemoError(f"memo id {memo.id} is already in the corpus; use refresh for a revision")
+            target = folder / f"{memo.id}.txt"
+            target.write_text(memo_text, encoding="utf-8")
+            print(f"wrote {target} ({len(memo.sentences)} sentences) from {args.pdf}")
+            if memo.flagged:
+                held = ", ".join(f"{memo.id}#{sid}" for sid in sorted(memo.flagged))
+                print(f"guard quarantined instruction-like text ({held}); it never becomes work")
+            print("run the crew with: python -m policypilot run")
         elif args.cmd == "demo":
             result, state = _fresh(args)
             _print_groups(state, result)

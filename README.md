@@ -37,7 +37,8 @@ python -m policypilot show
 python -m policypilot approve S-06 S-05 --reviewer "Your Name"
 python -m policypilot reject S-07 --reviewer "Your Name" --reason "later quarter"
 python -m policypilot edit S-02 --reviewer "Your Name" --field title --value "Acknowledge appeals in 5 business days"
-python -m policypilot export    # out/backlog.md, out/traceability.csv, out/decision_log.md, out/sprint_plan.md
+python -m policypilot export    # out/backlog.md, out/traceability.csv, out/decision_log.md, out/sprint_plan.md, out/digest.md
+python -m policypilot digest    # what needs attention today: decisions, blocks, deadlines, sprint risk
 python -m policypilot eval      # score against the gold answers; exit 1 if a gate fails
 python -m policypilot diff memos/TF-2027-02.txt data/revisions/TF-2027-02.v2.txt   # what changed between two versions of a memo
 python -m policypilot ingest payer-memo.pdf --id PA-2027-09 --title "Prior auth update" --topic prior_auth --effective 2027-03-01
@@ -78,6 +79,17 @@ like any other memo, and writes a memo file into the corpus for the next
 `run`. Text that tries to instruct the agents is quarantined by the guard
 exactly as with a typed memo. A scanned image PDF has no text to extract and
 is refused with a plain message, not OCR-guessed.
+
+## Daily digest
+
+`python -m policypilot digest` is the standup view: what needs attention today
+and why. It lists proposed stories waiting on a decision, critic-blocked
+stories and how to unblock them, approvals made over the critic's objection
+(the override claim still needs verifying), accepted stories whose rule takes
+effect soon (`--days` sets the window, default 45) or already, declined
+stories whose payer rule comes anyway, and sprint-plan items that cannot
+finish in time. The digest invents no new judgments; it surfaces what the
+crew and the reviewer already said, ordered by urgency.
 
 ## Sprint planning
 
@@ -124,7 +136,7 @@ the crew would do on real payer documents. CI fails if any gate drops.
 ```
 memos/        8 invented payer memos (one carries an injected instruction)
 data/         system map, gold answers, sample memo revision
-policypilot/  guard, memos, reader, mapper, writer, prioritizer, critic, gate, diff, revision, planner, pdf, evalrun, render, cli
+policypilot/  guard, memos, reader, mapper, writer, prioritizer, critic, gate, diff, revision, planner, pdf, digest, evalrun, render, cli
 tests/        unit, agent, gate, eval, CLI and live-mode tests
 docs/         generated page (kept in sync by a test)
 ```

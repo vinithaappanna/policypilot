@@ -104,6 +104,39 @@ def plan_md(state, capacity=8, sprint_weeks=2, n_sprints=4) -> str:
     return "\n".join(out)
 
 
+def digest_md(state, as_of, soon_days=45) -> str:
+    from . import digest as dg
+
+    r = dg.build(state, as_of, soon_days)
+    out = ["# Backlog digest", "", f"_As of {as_of}: what needs attention._", ""]
+    if r["awaiting"]:
+        out.append(f"## Decide ({len(r['awaiting'])})")
+        out += [f"- **{s.id}** {s.title} ({s.memo_id}#{s.sid})" for s in r["awaiting"]] + [""]
+    if r["blocked"]:
+        out.append(f"## Unblock ({len(r['blocked'])})")
+        out += [f"- **{s.id}** {s.title} (critic: {', '.join(s.critic['reasons'])})" for s in r["blocked"]] + [""]
+    if r["overridden"]:
+        out.append(f"## Verify ({len(r['overridden'])})")
+        out += [f"- **{s.id}** {s.title}: approved over the critic's objection; confirm the override claim holds"
+                for s in r["overridden"]] + [""]
+    if r["soon"]:
+        out.append(f"## Effective soon, within {r['soon_days']} days ({len(r['soon'])})")
+        out += [f"- **{s.id}** in {d} days ({s.effective}) {s.title}" for s, d in r["soon"]] + [""]
+    if r["in_effect"]:
+        out.append(f"## Already in effect ({len(r['in_effect'])})")
+        out += [f"- **{s.id}** since {s.effective} ({-d} days ago) {s.title}" for s, d in r["in_effect"]] + [""]
+    if r["declined_coming"]:
+        out.append(f"## Declined, still coming ({len(r['declined_coming'])})")
+        out += [f"- **{s.id}** effective {s.effective} (in {d} days) {s.title}" for s, d in r["declined_coming"]] + [""]
+    if r["sprint_risk"]:
+        out.append(f"## Sprint risk ({len(r['sprint_risk'])})")
+        out += [f"- **{s.id}** {s.title}: {why}" for s, why in r["sprint_risk"]] + [""]
+    if len(out) == 4:
+        out.append("Nothing needs attention: every proposed story has a decision and no rule date is close.")
+        out.append("")
+    return "\n".join(out)
+
+
 def log_md(state) -> str:
     out = ["# Decision log", ""]
     if not state.log:

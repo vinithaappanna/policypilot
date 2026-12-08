@@ -1,4 +1,4 @@
-"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest."""
+"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest, digest."""
 from __future__ import annotations
 
 import argparse
@@ -6,12 +6,12 @@ import json
 import sys
 from pathlib import Path
 
-from . import DEFAULT_AS_OF, DISCLAIMER, evalrun, gate, mapper, pdf, pipeline, planner, render, revision
+from . import DEFAULT_AS_OF, DISCLAIMER, digest, evalrun, gate, mapper, pdf, pipeline, planner, render, revision
 from .llm import HTTPChatModel, ModelError
 from .memos import MemoError, load_corpus, parse_memo
 from .models import KINDS
 
-COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan", "refresh", "ingest")
+COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan", "refresh", "ingest", "digest")
 
 
 def _parser():
@@ -58,6 +58,8 @@ def _parser():
     g.add_argument("--title", required=True)
     g.add_argument("--topic", required=True, choices=KINDS)
     g.add_argument("--effective", default=None, help="YYYY-MM-DD")
+    dg = sub.add_parser("digest", help="what needs attention today: decisions, blocks, deadlines, sprint risk")
+    dg.add_argument("--days", type=int, default=45, help="window for 'effective soon'")
     sub.add_parser("demo", help="run and print the proposals plus eval; approves nothing")
     return p
 
@@ -133,7 +135,8 @@ def main(argv=None) -> int:
             (out / "traceability.csv").write_text(render.trace_csv(state), encoding="utf-8")
             (out / "decision_log.md").write_text(render.log_md(state), encoding="utf-8")
             (out / "sprint_plan.md").write_text(render.plan_md(state), encoding="utf-8")
-            print(f"wrote backlog.md, traceability.csv, decision_log.md, sprint_plan.md in {out}")
+            (out / "digest.md").write_text(render.digest_md(state, result.as_of), encoding="utf-8")
+            print(f"wrote backlog.md, traceability.csv, decision_log.md, sprint_plan.md, digest.md in {out}")
         elif args.cmd == "eval":
             result, _ = _fresh(args)
             report = evalrun.evaluate(result)
@@ -186,6 +189,9 @@ def main(argv=None) -> int:
                 held = ", ".join(f"{memo.id}#{sid}" for sid in sorted(memo.flagged))
                 print(f"guard quarantined instruction-like text ({held}); it never becomes work")
             print("run the crew with: python -m policypilot run")
+        elif args.cmd == "digest":
+            state = _loaded(args)
+            print(digest.render_text(digest.build(state, args.as_of, args.days)))
         elif args.cmd == "demo":
             result, state = _fresh(args)
             _print_groups(state, result)

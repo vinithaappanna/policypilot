@@ -39,6 +39,7 @@ python -m policypilot reject S-07 --reviewer "Your Name" --reason "later quarter
 python -m policypilot edit S-02 --reviewer "Your Name" --field title --value "Acknowledge appeals in 5 business days"
 python -m policypilot export    # out/backlog.md, out/traceability.csv, out/decision_log.md, out/sprint_plan.md, out/digest.md
 python -m policypilot digest    # what needs attention today: decisions, blocks, deadlines, sprint risk
+python -m policypilot coverage  # which rules, systems and obligation kinds the memos touch
 python -m policypilot eval      # score against the gold answers; exit 1 if a gate fails
 python -m policypilot diff memos/TF-2027-02.txt data/revisions/TF-2027-02.v2.txt   # what changed between two versions of a memo
 python -m policypilot ingest payer-memo.pdf --id PA-2027-09 --title "Prior auth update" --topic prior_auth --effective 2027-03-01
@@ -79,6 +80,14 @@ like any other memo, and writes a memo file into the corpus for the next
 `run`. Text that tries to instruct the agents is quarantined by the guard
 exactly as with a typed memo. A scanned image PDF has no text to extract and
 is refused with a plain message, not OCR-guessed.
+
+## Platform coverage
+
+`python -m policypilot coverage` maps the corpus onto the product map: every
+rule with the stories that trigger it, every system ranked by its load in
+job-size points, obligation kinds with no memo, and memos that produced no
+obligations (informational, or worth a second read). A rule no memo touches
+is a coverage gap and is called out, not hidden.
 
 ## Daily digest
 
@@ -136,7 +145,7 @@ the crew would do on real payer documents. CI fails if any gate drops.
 ```
 memos/        8 invented payer memos (one carries an injected instruction)
 data/         system map, gold answers, sample memo revision
-policypilot/  guard, memos, reader, mapper, writer, prioritizer, critic, gate, diff, revision, planner, pdf, digest, evalrun, render, cli
+policypilot/  guard, memos, reader, mapper, writer, prioritizer, critic, gate, diff, revision, planner, pdf, digest, coverage, evalrun, render, cli
 tests/        unit, agent, gate, eval, CLI and live-mode tests
 docs/         generated page (kept in sync by a test)
 ```

@@ -5,7 +5,7 @@ import csv
 import html
 import io
 
-from . import DISCLAIMER, planner
+from . import DISCLAIMER, coverage, mapper, planner
 from .models import KIND_LABELS
 
 
@@ -180,9 +180,10 @@ def _flow_svg() -> str:
     return _FLOW % "".join(parts)
 
 
-def site_html(state, result, report) -> str:
+def site_html(state, result, report, system_map=None) -> str:
     e = html.escape
     g = state.groups()
+    smap = system_map or mapper.load_map()
     m, c = report["metrics"], report["counts"]
     cards = [
         (str(c["memos"]), "invented memos"),
@@ -246,6 +247,30 @@ def site_html(state, result, report) -> str:
         )
     else:
         plan_section = ""
+    cov = coverage.build(result, smap)
+    cov_rows = "".join(
+        f"<tr><td>{e(s['name'])}</td><td>{len(s['stories'])}</td><td>{s['points']}</td></tr>"
+        for s in cov["systems"]
+    )
+    cov_notes = "".join(
+        f'<li><span class="pill warn">uncovered</span> {e(r["id"])} ({e(r["system"])}): {e(r["description"])}</li>'
+        for r in cov["uncovered_rules"]
+    ) + "".join(
+        f"<li>{e(m)} produced no obligations (informational, or worth a second read)</li>"
+        for m in cov["silent_memos"]
+    ) + (
+        f"<li>No memo for: {e(', '.join(k['label'] for k in cov['kinds_without_memos']))}</li>"
+        if cov["kinds_without_memos"] else ""
+    )
+    coverage_section = (
+        '<section><h2>Platform coverage</h2>'
+        f'<p class="note">Where the memos land in the product map. Load is the job-size points of the stories '
+        f'that touch each system. {len(cov["rules"]) - len(cov["uncovered_rules"])} of {len(cov["rules"])} rules '
+        f'in the map are exercised by at least one story.</p>'
+        f'<table><tr><th>System</th><th>Stories</th><th>Load (points)</th></tr>{cov_rows}</table>'
+        + (f"<ul>{cov_notes}</ul>" if cov_notes else "")
+        + "</section>"
+    )
     quarantine = "".join(
         f"<li><code>{e(mid)}#{e(sid)}</code> held out as instruction-like text ({e(', '.join(p))}). It never became work.</li>"
         for mid, sid, _t, p in result.quarantined
@@ -263,6 +288,7 @@ def site_html(state, result, report) -> str:
 <section><h2>Proposed backlog (nothing is accepted until a named reviewer approves it)</h2>
 <table><tr><th>ID</th><th>WSJF</th><th>Story and source</th><th>Area</th><th>Systems</th><th>Critic</th><th>Status</th></tr>{''.join(rows)}</table></section>
 {plan_section}
+{coverage_section}
 <section><h2>Held out by the guard</h2><ul>{quarantine}</ul></section>
 <section><h2>Critic stress test</h2><p class="note">Each story was copied and deliberately broken. These are counts on this invented set, not a benchmark.</p>
 <table><tr><th>Defect injected</th><th>Rejected</th></tr>{mut}</table></section>

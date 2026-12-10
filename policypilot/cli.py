@@ -1,4 +1,4 @@
-"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest, digest, coverage."""
+"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest, digest, coverage, rescore."""
 from __future__ import annotations
 
 import argparse
@@ -11,7 +11,8 @@ from .llm import HTTPChatModel, ModelError
 from .memos import MemoError, load_corpus, parse_memo
 from .models import KINDS
 
-COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan", "refresh", "ingest", "digest", "coverage")
+COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan",
+            "refresh", "ingest", "digest", "coverage", "rescore")
 
 
 def _parser():
@@ -23,7 +24,8 @@ def _parser():
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="run the agents and write proposals (nothing approved)")
     r.add_argument("--live", action="store_true", help="let a live model reword the 'want' line")
-    sub.add_parser("show", help="print the backlog by status")
+    sh = sub.add_parser("show", help="print the backlog by status, or full cards for the given story ids")
+    sh.add_argument("ids", nargs="*")
     a = sub.add_parser("approve", help="approve stories as a named reviewer")
     a.add_argument("ids", nargs="+")
     a.add_argument("--reviewer", required=True)
@@ -37,6 +39,12 @@ def _parser():
     e.add_argument("--reviewer", required=True)
     e.add_argument("--field", required=True)
     e.add_argument("--value", required=True)
+    rc = sub.add_parser("rescore", help="adjust a story's WSJF inputs as a named reviewer (logged, re-ranked)")
+    rc.add_argument("id")
+    rc.add_argument("--reviewer", required=True)
+    rc.add_argument("--set", dest="sets", action="append", required=True, metavar="INPUT=VALUE",
+                    help="business-value, time-criticality, risk-reduction or job-size, 1-13; repeatable")
+    rc.add_argument("--reason", required=True)
     sub.add_parser("export", help="write backlog.md, traceability.csv and decision_log.md")
     sub.add_parser("eval", help="score against the gold answers; exit 1 if a gate fails")
     s = sub.add_parser("site", help="write the static HTML page")
@@ -111,7 +119,15 @@ def main(argv=None) -> int:
             print(f"Saved {_state_path(args.out)}")
             _print_groups(state, result)
         elif args.cmd == "show":
-            _print_groups(_loaded(args))
+            state = _loaded(args)
+            if args.ids:
+                for sid in args.ids:
+                    if sid not in state.stories:
+                        raise gate.GateError(f"unknown story {sid}")
+                    print(render.story_card(state.stories[sid], state.status[sid]))
+                    print()
+            else:
+                _print_groups(state)
         elif args.cmd == "approve":
             state = _loaded(args)
             for sid in args.ids:
@@ -128,6 +144,19 @@ def main(argv=None) -> int:
             state.edit(args.id, args.reviewer, args.field, args.value)
             state.save(_state_path(args.out))
             print(f"edited {args.id}.{args.field}; critic: {state.stories[args.id].critic['verdict']}")
+        elif args.cmd == "rescore":
+            state = _loaded(args)
+            inputs = {}
+            for item in args.sets:
+                key, sep, value = item.partition("=")
+                if not sep or not value.strip().isdigit():
+                    raise gate.GateError(f"--set takes INPUT=VALUE with a number, got {item!r}")
+                inputs[key.strip().replace("-", "_")] = int(value.strip())
+            state.rescore(args.id, args.reviewer, inputs, args.reason)
+            state.save(_state_path(args.out))
+            w = state.stories[args.id].wsjf
+            shown = ", ".join(f"{k}={w[k]}" for k in gate.WSJF_INPUTS)
+            print(f"rescored {args.id}: WSJF {w['score']} ({shown})")
         elif args.cmd == "export":
             result = pipeline.run(args.memos, args.map, args.as_of)
             state = _loaded(args)

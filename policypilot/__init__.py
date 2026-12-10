@@ -1,6 +1,6 @@
 """PolicyPilot: turn payer policy change memos into a traceable, prioritized backlog."""
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 DEFAULT_AS_OF = "2027-01-15"
 DISCLAIMER = (
     "Portfolio demo on invented memos and an invented payer. "

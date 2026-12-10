@@ -40,6 +40,8 @@ python -m policypilot edit S-02 --reviewer "Your Name" --field title --value "Ac
 python -m policypilot export    # out/backlog.md, out/traceability.csv, out/decision_log.md, out/sprint_plan.md, out/digest.md
 python -m policypilot digest    # what needs attention today: decisions, blocks, deadlines, sprint risk
 python -m policypilot coverage  # which rules, systems and obligation kinds the memos touch
+python -m policypilot rescore S-03 --reviewer "Your Name" --set time-criticality=8 --reason "deadline moved up"
+python -m policypilot show S-03   # full card: story, criteria, source, systems, WSJF, critic verdict
 python -m policypilot eval      # score against the gold answers; exit 1 if a gate fails
 python -m policypilot diff memos/TF-2027-02.txt data/revisions/TF-2027-02.v2.txt   # what changed between two versions of a memo
 python -m policypilot ingest payer-memo.pdf --id PA-2027-09 --title "Prior auth update" --topic prior_auth --effective 2027-03-01
@@ -112,6 +114,18 @@ reason: at risk (no room before the deadline), too big for one sprint, or
 beyond the planning horizon. Nothing is silently dropped. With nothing
 accepted yet, `--include-awaiting` previews the plan over the critic-passing
 proposals, clearly labeled as a preview.
+
+## Adjusting a score
+
+The WSJF inputs are invented assumptions, so a reviewer who disagrees with one
+should be able to change it openly. `python -m policypilot rescore` takes a
+story id, a named reviewer, one or more `--set input=value` pairs (business
+value, time criticality, risk reduction or job size, each 1 to 13) and a
+required reason. The score is recomputed, the backlog is re-ranked, and the
+change lands in the decision log with the old and new values. Only proposed
+stories can be rescored; `python -m policypilot show S-03` prints the full
+card (story, criteria, source sentence, systems, WSJF and critic verdict) so
+the reviewer can see exactly what they are disagreeing with.
 
 ## What the numbers mean
 

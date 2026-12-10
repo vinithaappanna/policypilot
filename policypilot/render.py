@@ -104,6 +104,30 @@ def plan_md(state, capacity=8, sprint_weeks=2, n_sprints=4) -> str:
     return "\n".join(out)
 
 
+def story_card(story, status) -> str:
+    """The full text of one story, everything a reviewer needs to decide or disagree."""
+    w = story.wsjf
+    lines = [
+        f"{story.id}  [{status}]  {story.title}",
+        f"  As a {story.persona}, I want {story.want}",
+        f"  so that {story.benefit}.",
+        "  Acceptance criteria:",
+        *(f"    - {c}" for c in story.criteria),
+        f"  Source: {story.memo_id}#{story.sid}: \"{story.quote}\"",
+        f"  Systems: {', '.join(story.systems)}; rules: {', '.join(story.rules)}; "
+        f"effective {story.effective or 'none set'}",
+        f"  WSJF {w['score']} = (value {w['business_value']} + time {w['time_criticality']} "
+        f"+ risk {w['risk_reduction']}) / size {w['job_size']}",
+        f"  Critic: {story.critic['verdict']}"
+        + (f" ({', '.join(story.critic['reasons'])})" if story.critic["reasons"] else ""),
+    ]
+    if w.get("days_to_effective") is not None:
+        lines.append(f"  {w['days_to_effective']} days to the effective date, scored as of {w['as_of']}")
+    if story.live_note:
+        lines.append(f"  Note: {story.live_note}")
+    return "\n".join(lines)
+
+
 def digest_md(state, as_of, soon_days=45) -> str:
     from . import digest as dg
 

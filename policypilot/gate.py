@@ -14,6 +14,8 @@ from .models import Story
 
 EDITABLE = ("title", "want", "benefit")
 
+WSJF_INPUTS = ("business_value", "time_criticality", "risk_reduction", "job_size")
+
 
 class GateError(ValueError):
     pass
@@ -86,6 +88,38 @@ class ReviewState:
         setattr(story, field_name, value.strip())
         story.critic = critic.review(story, self.memos_by_id)  # edits get re-checked
         self._log("edit", sid, reviewer, f"{field_name}: {old!r} -> {value.strip()!r}; critic {story.critic['verdict']}")
+
+    def rescore(self, sid, reviewer, inputs, reason):
+        """Change a story's WSJF inputs with a logged reason, and re-rank the backlog.
+
+        The prioritizer's inputs are invented assumptions; a reviewer who
+        disagrees with one should be able to say so and have the backlog
+        reflect it. Only proposed stories can be rescored, the reason is
+        required, and the change lands in the decision log.
+        """
+        reviewer = self._need_reviewer(reviewer)
+        story = self._story(sid)
+        if self.status[sid] != "proposed":
+            raise GateError(f"{sid} is already {self.status[sid]}")
+        if not (reason and reason.strip()):
+            raise GateError("a reason is required to rescore")
+        if not inputs:
+            raise GateError("no WSJF inputs given")
+        bad = set(inputs) - set(WSJF_INPUTS)
+        if bad:
+            raise GateError(f"unknown WSJF input(s): {', '.join(sorted(bad))}; use {', '.join(WSJF_INPUTS)}")
+        for key, value in inputs.items():
+            if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 13:
+                raise GateError(f"{key} must be an integer from 1 to 13 (invented scale)")
+        w = story.wsjf
+        before = {k: w[k] for k in WSJF_INPUTS}
+        w.update(inputs)
+        w["score"] = round((w["business_value"] + w["time_criticality"] + w["risk_reduction"]) / w["job_size"], 2)
+        changes = ", ".join(f"{k} {before[k]}->{inputs[k]}" for k in inputs)
+        self._log("rescore", sid, reviewer, f"{changes}; reason: {reason.strip()}")
+        self.order = [s.id for s in sorted((self.stories[i] for i in self.order),
+                                           key=lambda s: (-s.wsjf["score"], s.id))]
+        return before
 
     def note(self, action, sid, reviewer, detail=""):
         """Append a non-decision event (for example a memo refresh) to the log."""

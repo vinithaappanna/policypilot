@@ -104,7 +104,7 @@ def plan_md(state, capacity=8, sprint_weeks=2, n_sprints=4) -> str:
     return "\n".join(out)
 
 
-def story_card(story, status) -> str:
+def story_card(story, status, log=()) -> str:
     """The full text of one story, everything a reviewer needs to decide or disagree."""
     w = story.wsjf
     lines = [
@@ -125,6 +125,10 @@ def story_card(story, status) -> str:
         lines.append(f"  {w['days_to_effective']} days to the effective date, scored as of {w['as_of']}")
     if story.live_note:
         lines.append(f"  Note: {story.live_note}")
+    remarks = [e for e in log if e.get("story") == story.id and e.get("action") == "comment"]
+    if remarks:
+        lines.append("  Reviewer comments:")
+        lines.extend(f"    - {e['reviewer']}: {e['detail']}" for e in remarks)
     return "\n".join(lines)
 
 

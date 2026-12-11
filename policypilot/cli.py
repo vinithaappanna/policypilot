@@ -1,4 +1,4 @@
-"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest, digest, coverage, rescore."""
+"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest, digest, coverage, rescore, reopen, comment."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,7 @@ from .memos import MemoError, load_corpus, parse_memo
 from .models import KINDS
 
 COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan",
-            "refresh", "ingest", "digest", "coverage", "rescore")
+            "refresh", "ingest", "digest", "coverage", "rescore", "reopen", "comment")
 
 
 def _parser():
@@ -45,6 +45,14 @@ def _parser():
     rc.add_argument("--set", dest="sets", action="append", required=True, metavar="INPUT=VALUE",
                     help="business-value, time-criticality, risk-reduction or job-size, 1-13; repeatable")
     rc.add_argument("--reason", required=True)
+    ro = sub.add_parser("reopen", help="bring a declined story back to proposed (logged, reason required)")
+    ro.add_argument("id")
+    ro.add_argument("--reviewer", required=True)
+    ro.add_argument("--reason", required=True)
+    cm = sub.add_parser("comment", help="record a reviewer remark on a story (logged, shown on its card)")
+    cm.add_argument("id")
+    cm.add_argument("--reviewer", required=True)
+    cm.add_argument("--text", required=True)
     sub.add_parser("export", help="write backlog.md, traceability.csv and decision_log.md")
     sub.add_parser("eval", help="score against the gold answers; exit 1 if a gate fails")
     s = sub.add_parser("site", help="write the static HTML page")
@@ -124,7 +132,7 @@ def main(argv=None) -> int:
                 for sid in args.ids:
                     if sid not in state.stories:
                         raise gate.GateError(f"unknown story {sid}")
-                    print(render.story_card(state.stories[sid], state.status[sid]))
+                    print(render.story_card(state.stories[sid], state.status[sid], state.log))
                     print()
             else:
                 _print_groups(state)
@@ -139,6 +147,16 @@ def main(argv=None) -> int:
             state.reject(args.id, args.reviewer, args.reason)
             state.save(_state_path(args.out))
             print(f"declined {args.id} by {args.reviewer}")
+        elif args.cmd == "reopen":
+            state = _loaded(args)
+            state.reopen(args.id, args.reviewer, args.reason)
+            state.save(_state_path(args.out))
+            print(f"reopened {args.id}; it awaits review again")
+        elif args.cmd == "comment":
+            state = _loaded(args)
+            state.comment(args.id, args.reviewer, args.text)
+            state.save(_state_path(args.out))
+            print(f"comment recorded on {args.id}")
         elif args.cmd == "edit":
             state = _loaded(args)
             state.edit(args.id, args.reviewer, args.field, args.value)

@@ -121,6 +121,31 @@ class ReviewState:
                                            key=lambda s: (-s.wsjf["score"], s.id))]
         return before
 
+    def reopen(self, sid, reviewer, reason):
+        """Bring a declined story back to proposed. Decisions are reversible,
+        but never silently: the reason is required and the reopen is logged."""
+        reviewer = self._need_reviewer(reviewer)
+        self._story(sid)
+        if self.status[sid] != "declined":
+            raise GateError(f"only declined stories can be reopened; {sid} is {self.status[sid]}")
+        if not (reason and reason.strip()):
+            raise GateError("a reason is required to reopen")
+        self.status[sid] = "proposed"
+        self._log("reopen", sid, reviewer, reason.strip())
+
+    def comment(self, sid, reviewer, text):
+        """Record a reviewer remark on a story without changing its state.
+
+        Reviewers think out loud: questions, context from a payer call, a
+        pointer to a related story. Comments land in the decision log and
+        show on the full card, so the next reviewer sees the conversation.
+        """
+        reviewer = self._need_reviewer(reviewer)
+        self._story(sid)
+        if not (text and text.strip()):
+            raise GateError("comment text is empty")
+        self._log("comment", sid, reviewer, text.strip())
+
     def note(self, action, sid, reviewer, detail=""):
         """Append a non-decision event (for example a memo refresh) to the log."""
         self._log(action, sid, self._need_reviewer(reviewer), detail)

@@ -96,6 +96,11 @@ def plan_md(state, capacity=8, sprint_weeks=2, n_sprints=4) -> str:
         for s in p["too_big"]:
             out.append(f"- **{s.id}** ({s.wsjf['job_size']} pts) {s.title}")
         out.append("")
+    if p["blocked"]:
+        out += ["## Blocked by dependencies (accept and schedule what they need first)", ""]
+        for s, why in p["blocked"]:
+            out.append(f"- **{s.id}** {s.title}: {why}")
+        out.append("")
     if p["beyond_horizon"]:
         out += ["## Beyond the planning horizon", ""]
         for s in p["beyond_horizon"]:
@@ -121,6 +126,8 @@ def story_card(story, status, log=()) -> str:
         f"  Critic: {story.critic['verdict']}"
         + (f" ({', '.join(story.critic['reasons'])})" if story.critic["reasons"] else ""),
     ]
+    if story.depends_on:
+        lines.append(f"  Depends on: {', '.join(story.depends_on)} (must finish an earlier sprint)")
     if w.get("days_to_effective") is not None:
         lines.append(f"  {w['days_to_effective']} days to the effective date, scored as of {w['as_of']}")
     if story.live_note:

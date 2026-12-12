@@ -44,6 +44,7 @@ python -m policypilot rescore S-03 --reviewer "Your Name" --set time-criticality
 python -m policypilot show S-03   # full card: story, criteria, source, systems, WSJF, critic verdict
 python -m policypilot comment S-03 --reviewer "Your Name" --text "payer confirmed the 90-day window by phone"
 python -m policypilot reopen S-07 --reviewer "Your Name" --reason "budget restored for Q3"
+python -m policypilot depends S-12 --reviewer "Your Name" --needs S-05   # S-12 starts only after S-05 finishes
 python -m policypilot eval      # score against the gold answers; exit 1 if a gate fails
 python -m policypilot diff memos/TF-2027-02.txt data/revisions/TF-2027-02.v2.txt   # what changed between two versions of a memo
 python -m policypilot ingest payer-memo.pdf --id PA-2027-09 --title "Prior auth update" --topic prior_auth --effective 2027-03-01
@@ -134,6 +135,12 @@ a declined story back to proposed with a required reason, and
 `python -m policypilot comment` records a reviewer remark on any story without
 changing its state. Both land in the decision log, and comments show on the
 story's full card so the next reviewer sees the conversation.
+
+`python -m policypilot depends` declares that one story needs others to finish
+first. Cycles, self-dependencies and dependencies on declined stories are
+rejected, and every link is logged. The sprint planner then schedules a story
+only in a later sprint than everything it depends on, and calls out stories
+whose dependencies are not in the plan as blocked instead of dropping them.
 
 ## What the numbers mean
 

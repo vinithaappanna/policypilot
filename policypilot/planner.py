@@ -1,11 +1,14 @@
 """Sprint planner: pack accepted stories into capacity-limited sprints, deadlines first.
 
 A story counts as done when its sprint ends. A story whose memo takes effect on
-date E must sit in a sprint that ends on or before E. In each sprint the
+date E must sit in a sprint that ends on or before E. A story that depends on
+another can only start once every dependency is done, so it sits in a strictly
+later sprint than its dependencies; one whose dependency is not in the plan at
+all is called out as blocked. In each sprint the
 planner first places stories whose last feasible sprint is the current one
 (deadline-urgent, highest WSJF first), then fills the leftover capacity with
 the highest-WSJF stories that fit. Whatever cannot be placed is reported with
-the reason (at risk, too big, beyond the horizon), never silently dropped.
+the reason (at risk, too big, blocked, beyond the horizon), never silently dropped.
 """
 from __future__ import annotations
 
@@ -53,43 +56,59 @@ def plan(stories, capacity: int = 8, sprint_weeks: int = 2, n_sprints: int = 4, 
         return max(ok) if ok else -1
 
     ranked = _rank(stories)
+    ids = {s.id for s in ranked}
     deadline = {s.id: last_feasible(s) for s in ranked}
     sprints = [
         {"index": i, "start": (day0 + step * i).isoformat(), "end": end(i).isoformat(),
          "points": 0, "stories": []}
         for i in range(n_sprints)
     ]
-    at_risk, too_big = [], []
+    at_risk, too_big, blocked = [], [], []
     remaining = []
     for s in ranked:
-        if deadline[s.id] == -1:
+        missing = [d for d in s.depends_on if d not in ids]
+        if missing:
+            blocked.append((s, f"depends on {', '.join(missing)}, which is not in this plan"))
+        elif deadline[s.id] == -1:
             at_risk.append((s, f"no sprint ends on or before its effective date {s.effective}"))
         elif _size(s) > capacity:
             too_big.append(s)
         else:
             remaining.append(s)
+    placed = {}
     for i in range(n_sprints):
         room = capacity - sprints[i]["points"]
-        urgent = [s for s in remaining if deadline[s.id] == i]
+        # a story can start only when every dependency finished an earlier sprint
+        eligible = [s for s in remaining if all(placed.get(d, i) < i for d in s.depends_on)]
+        urgent = [s for s in eligible if deadline[s.id] == i]
         for s in urgent:  # WSJF order already
             if _size(s) <= room:
                 sprints[i]["stories"].append((s, f"deadline: effective {s.effective}"))
                 sprints[i]["points"] += _size(s)
                 room -= _size(s)
+                placed[s.id] = i
+                remaining.remove(s)
             else:
                 at_risk.append((s, f"only sprints ending on or before {s.effective} qualify, and they were full"))
-            remaining.remove(s)
-        for s in list(remaining):  # fill what is left by WSJF
+                remaining.remove(s)
+        for s in list(eligible):  # fill what is left by WSJF
+            if s not in remaining:
+                continue
             if _size(s) <= room:
                 sprints[i]["stories"].append((s, "wsjf rank"))
                 sprints[i]["points"] += _size(s)
                 room -= _size(s)
+                placed[s.id] = i
                 remaining.remove(s)
-    # What is left had no binding deadline inside the horizon. It is only safe
+    # What is left had no binding deadline inside the horizon, or its
+    # dependencies never got scheduled. It is only safe
     # past the horizon when the next unplanned sprint would still end in time.
     beyond = []
     for s in remaining:
-        if s.effective and end(n_sprints) > datetime.date.fromisoformat(s.effective):
+        unplaced = [d for d in s.depends_on if d not in placed]
+        if unplaced:
+            blocked.append((s, f"depends on {', '.join(unplaced)}, which was not scheduled"))
+        elif s.effective and end(n_sprints) > datetime.date.fromisoformat(s.effective):
             at_risk.append((s, f"the sprints ending on or before its effective date {s.effective} were full"))
         else:
             beyond.append(s)
@@ -100,6 +119,7 @@ def plan(stories, capacity: int = 8, sprint_weeks: int = 2, n_sprints: int = 4, 
         "sprints": sprints,
         "at_risk": at_risk,
         "too_big": too_big,
+        "blocked": blocked,
         "beyond_horizon": beyond,
     }
 
@@ -128,6 +148,10 @@ def render_text(p: dict, preview: bool = False) -> str:
         lines.append("  TOO BIG FOR ONE SPRINT (split the story or raise capacity)")
         for s in p["too_big"]:
             lines.append(f"    {s.id} ({s.wsjf['job_size']} pts) {s.title}")
+    if p["blocked"]:
+        lines.append("  BLOCKED BY DEPENDENCIES (accept and schedule what they need first)")
+        for s, why in p["blocked"]:
+            lines.append(f"    {s.id} {s.title}: {why}")
     if p["beyond_horizon"]:
         lines.append("  BEYOND THE PLANNING HORIZON (fit in a later sprint)")
         for s in p["beyond_horizon"]:

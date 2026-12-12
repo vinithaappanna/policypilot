@@ -79,3 +79,4 @@ class Story:
     wsjf: Optional[dict] = None
     critic: Optional[dict] = None
     live_note: Optional[str] = None
+    depends_on: list = field(default_factory=list)  # story ids that must finish first

@@ -133,6 +133,60 @@ class ReviewState:
         self.status[sid] = "proposed"
         self._log("reopen", sid, reviewer, reason.strip())
 
+    def depends(self, sid, reviewer, needs):
+        """Declare that a story needs others to finish first. Cycles,
+        self-dependencies and dependencies on declined stories are rejected;
+        every link is logged. Only proposed stories change."""
+        reviewer = self._need_reviewer(reviewer)
+        story = self._story(sid)
+        if self.status[sid] != "proposed":
+            raise GateError(f"{sid} is already {self.status[sid]}")
+        if not needs:
+            raise GateError("no dependencies given")
+        for d in needs:
+            self._story(d)
+            if d == sid:
+                raise GateError("a story cannot depend on itself")
+            if self.status[d] == "declined":
+                raise GateError(f"{d} is declined; reopen it before depending on it")
+            if self._reaches(d, sid):
+                raise GateError(f"depending on {d} would create a cycle")
+        new = []
+        for d in needs:
+            if d not in story.depends_on and d not in new:
+                story.depends_on.append(d)
+                new.append(d)
+        self._log("depends", sid, reviewer,
+                  f"needs {', '.join(new)}" if new else "already depended on every id given")
+        return new
+
+    def undepend(self, sid, reviewer, needs):
+        """Drop dependency links from a proposed story, logged."""
+        reviewer = self._need_reviewer(reviewer)
+        story = self._story(sid)
+        if self.status[sid] != "proposed":
+            raise GateError(f"{sid} is already {self.status[sid]}")
+        if not needs:
+            raise GateError("no dependencies given")
+        missing = [d for d in needs if d not in story.depends_on]
+        if missing:
+            raise GateError(f"{sid} does not depend on {', '.join(missing)}")
+        story.depends_on = [d for d in story.depends_on if d not in needs]
+        self._log("undepend", sid, reviewer, f"dropped {', '.join(needs)}")
+
+    def _reaches(self, start, target):
+        """True when start can reach target by following depends_on edges."""
+        seen, stack = set(), [start]
+        while stack:
+            cur = stack.pop()
+            if cur == target:
+                return True
+            if cur in seen or cur not in self.stories:
+                continue
+            seen.add(cur)
+            stack.extend(self.stories[cur].depends_on)
+        return False
+
     def comment(self, sid, reviewer, text):
         """Record a reviewer remark on a story without changing its state.
 

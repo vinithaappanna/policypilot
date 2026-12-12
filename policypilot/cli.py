@@ -1,4 +1,4 @@
-"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest, digest, coverage, rescore, reopen, comment."""
+"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest, digest, coverage, rescore, reopen, comment, depends."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,7 @@ from .memos import MemoError, load_corpus, parse_memo
 from .models import KINDS
 
 COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan",
-            "refresh", "ingest", "digest", "coverage", "rescore", "reopen", "comment")
+            "refresh", "ingest", "digest", "coverage", "rescore", "reopen", "comment", "depends")
 
 
 def _parser():
@@ -53,6 +53,11 @@ def _parser():
     cm.add_argument("id")
     cm.add_argument("--reviewer", required=True)
     cm.add_argument("--text", required=True)
+    dp = sub.add_parser("depends", help="link or drop story dependencies; the planner schedules dependencies first")
+    dp.add_argument("id")
+    dp.add_argument("--reviewer", required=True)
+    dp.add_argument("--needs", nargs="+", metavar="ID", help="story ids this one depends on")
+    dp.add_argument("--drop", nargs="+", metavar="ID", help="dependency ids to remove")
     sub.add_parser("export", help="write backlog.md, traceability.csv and decision_log.md")
     sub.add_parser("eval", help="score against the gold answers; exit 1 if a gate fails")
     s = sub.add_parser("site", help="write the static HTML page")
@@ -157,6 +162,17 @@ def main(argv=None) -> int:
             state.comment(args.id, args.reviewer, args.text)
             state.save(_state_path(args.out))
             print(f"comment recorded on {args.id}")
+        elif args.cmd == "depends":
+            state = _loaded(args)
+            if not args.needs and not args.drop:
+                raise gate.GateError("give --needs, --drop, or both")
+            if args.needs:
+                state.depends(args.id, args.reviewer, args.needs)
+            if args.drop:
+                state.undepend(args.id, args.reviewer, args.drop)
+            state.save(_state_path(args.out))
+            deps = state.stories[args.id].depends_on
+            print(f"{args.id} depends on: {', '.join(deps) if deps else 'nothing'}")
         elif args.cmd == "edit":
             state = _loaded(args)
             state.edit(args.id, args.reviewer, args.field, args.value)

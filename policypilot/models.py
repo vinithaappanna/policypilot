@@ -80,3 +80,4 @@ class Story:
     critic: Optional[dict] = None
     live_note: Optional[str] = None
     depends_on: list = field(default_factory=list)  # story ids that must finish first
+    assignee: Optional[str] = None  # the reviewer asked to decide it

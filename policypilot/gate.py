@@ -187,6 +187,28 @@ class ReviewState:
             stack.extend(self.stories[cur].depends_on)
         return False
 
+    def assign(self, sid, reviewer, assignee):
+        """Route a proposed story to the reviewer who should decide it, logged."""
+        reviewer = self._need_reviewer(reviewer)
+        story = self._story(sid)
+        if self.status[sid] != "proposed":
+            raise GateError(f"{sid} is already {self.status[sid]}")
+        if not (assignee and assignee.strip()):
+            raise GateError("an assignee is required")
+        story.assignee = assignee.strip()
+        self._log("assign", sid, reviewer, f"-> {story.assignee}")
+
+    def unassign(self, sid, reviewer):
+        """Remove a proposed story's assignment, logged."""
+        reviewer = self._need_reviewer(reviewer)
+        story = self._story(sid)
+        if self.status[sid] != "proposed":
+            raise GateError(f"{sid} is already {self.status[sid]}")
+        if not story.assignee:
+            raise GateError(f"{sid} is not assigned")
+        old, story.assignee = story.assignee, None
+        self._log("unassign", sid, reviewer, f"was {old}")
+
     def comment(self, sid, reviewer, text):
         """Record a reviewer remark on a story without changing its state.
 

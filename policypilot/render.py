@@ -128,6 +128,8 @@ def story_card(story, status, log=()) -> str:
     ]
     if story.depends_on:
         lines.append(f"  Depends on: {', '.join(story.depends_on)} (must finish an earlier sprint)")
+    if story.assignee:
+        lines.append(f"  Assigned to: {story.assignee}")
     if w.get("days_to_effective") is not None:
         lines.append(f"  {w['days_to_effective']} days to the effective date, scored as of {w['as_of']}")
     if story.live_note:

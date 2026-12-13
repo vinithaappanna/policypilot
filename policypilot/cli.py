@@ -1,4 +1,4 @@
-"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest, digest, coverage, rescore, reopen, comment, depends."""
+"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest, digest, coverage, rescore, reopen, comment, depends, assign."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,7 @@ from .memos import MemoError, load_corpus, parse_memo
 from .models import KINDS
 
 COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan",
-            "refresh", "ingest", "digest", "coverage", "rescore", "reopen", "comment", "depends")
+            "refresh", "ingest", "digest", "coverage", "rescore", "reopen", "comment", "depends", "assign")
 
 
 def _parser():
@@ -58,6 +58,12 @@ def _parser():
     dp.add_argument("--reviewer", required=True)
     dp.add_argument("--needs", nargs="+", metavar="ID", help="story ids this one depends on")
     dp.add_argument("--drop", nargs="+", metavar="ID", help="dependency ids to remove")
+    asg = sub.add_parser("assign", help="route a proposed story to the reviewer who should decide it (logged)")
+    asg.add_argument("id")
+    asg.add_argument("--reviewer", required=True)
+    dest = asg.add_mutually_exclusive_group(required=True)
+    dest.add_argument("--to", help="who should review it")
+    dest.add_argument("--clear", action="store_true", help="remove the assignment")
     sub.add_parser("export", help="write backlog.md, traceability.csv and decision_log.md")
     sub.add_parser("eval", help="score against the gold answers; exit 1 if a gate fails")
     s = sub.add_parser("site", help="write the static HTML page")
@@ -173,6 +179,15 @@ def main(argv=None) -> int:
             state.save(_state_path(args.out))
             deps = state.stories[args.id].depends_on
             print(f"{args.id} depends on: {', '.join(deps) if deps else 'nothing'}")
+        elif args.cmd == "assign":
+            state = _loaded(args)
+            if args.clear:
+                state.unassign(args.id, args.reviewer)
+                print(f"{args.id} is unassigned")
+            else:
+                state.assign(args.id, args.reviewer, args.to)
+                print(f"assigned {args.id} to {args.to.strip()}")
+            state.save(_state_path(args.out))
         elif args.cmd == "edit":
             state = _loaded(args)
             state.edit(args.id, args.reviewer, args.field, args.value)

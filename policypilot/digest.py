@@ -40,11 +40,17 @@ def build(state, as_of: str, soon_days: int = 45) -> dict:
     for bucket in (soon, in_effect, declined_coming):
         bucket.sort(key=lambda t: (t[1], t[0].id))
     risk = planner.plan(g["accepted"])["at_risk"] if g["accepted"] else []
+    owners = {}
+    for s in g["awaiting"] + g["blocked"]:
+        if s.assignee:
+            owners.setdefault(s.assignee, []).append(s)
+    assignments = sorted((name, sorted(v, key=lambda s: s.id)) for name, v in owners.items())
     return {
         "as_of": as_of,
         "soon_days": soon_days,
         "awaiting": list(g["awaiting"]),
         "blocked": list(g["blocked"]),
+        "assignments": assignments,
         "overridden": [state.stories[i] for i in overridden],
         "soon": soon,
         "in_effect": in_effect,
@@ -67,6 +73,12 @@ def render_text(r: dict) -> str:
                      "--override-critic REASON, or decline")
         for s in r["blocked"]:
             lines.append(f"    {s.id} {s.title} (critic: {', '.join(s.critic['reasons'])})")
+    if r["assignments"]:
+        shown = True
+        total = sum(len(v) for _n, v in r["assignments"])
+        lines.append(f"  ASSIGNED ({total}): proposed stories by owner")
+        for name, stories in r["assignments"]:
+            lines.append(f"    {name}: {', '.join(s.id for s in stories)}")
     if r["overridden"]:
         shown = True
         lines.append(f"  VERIFY ({len(r['overridden'])}): approved over the critic's objection; "

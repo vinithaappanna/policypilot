@@ -45,6 +45,7 @@ python -m policypilot show S-03   # full card: story, criteria, source, systems,
 python -m policypilot comment S-03 --reviewer "Your Name" --text "payer confirmed the 90-day window by phone"
 python -m policypilot reopen S-07 --reviewer "Your Name" --reason "budget restored for Q3"
 python -m policypilot depends S-12 --reviewer "Your Name" --needs S-05   # S-12 starts only after S-05 finishes
+python -m policypilot assign S-03 --reviewer "Your Name" --to "Priya"   # route it to its reviewer
 python -m policypilot eval      # score against the gold answers; exit 1 if a gate fails
 python -m policypilot diff memos/TF-2027-02.txt data/revisions/TF-2027-02.v2.txt   # what changed between two versions of a memo
 python -m policypilot ingest payer-memo.pdf --id PA-2027-09 --title "Prior auth update" --topic prior_auth --effective 2027-03-01
@@ -141,6 +142,11 @@ first. Cycles, self-dependencies and dependencies on declined stories are
 rejected, and every link is logged. The sprint planner then schedules a story
 only in a later sprint than everything it depends on, and calls out stories
 whose dependencies are not in the plan as blocked instead of dropping them.
+
+`python -m policypilot assign` routes a proposed story to the reviewer who
+should decide it (and `--clear` removes the assignment). Assignments are
+logged, show on the story's full card, and the daily digest groups proposed
+work by owner so each reviewer can see their queue.
 
 ## What the numbers mean
 

@@ -142,6 +142,10 @@ first. Cycles, self-dependencies and dependencies on declined stories are
 rejected, and every link is logged. The sprint planner then schedules a story
 only in a later sprint than everything it depends on, and calls out stories
 whose dependencies are not in the plan as blocked instead of dropping them.
+A deadline story is never scheduled past the last sprint that ends on time:
+when its dependencies finish too late for that, the plan reports it at risk
+with the dependency that held it up, rather than planning it to finish after
+its memo takes effect.
 
 `python -m policypilot assign` routes a proposed story to the reviewer who
 should decide it (and `--clear` removes the assignment). Assignments are

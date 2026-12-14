@@ -95,6 +95,35 @@ def test_planner_blocks_stories_whose_dependencies_never_scheduled():
     assert "not scheduled" in p["blocked"][0][1]
 
 
+def test_planner_never_schedules_a_dependent_past_its_deadline():
+    # S-01 fills the only sprint that ends before S-02's memo takes effect.
+    # S-02 must be called out at risk, not silently scheduled to finish late.
+    dep = mk("S-01")
+    dep.wsjf["score"], dep.wsjf["job_size"] = 9.0, 5
+    a = mk("S-02", effective="2027-01-29")  # only sprint 1 (ends 2027-01-29) is on time
+    a.wsjf["job_size"] = 5
+    a.depends_on = ["S-01"]
+    p = planner.plan([dep, a], capacity=5, start="2027-01-15")
+    assert sprint_of(p, "S-01") == 0
+    assert sprint_of(p, "S-02") is None
+    assert [s.id for s, _ in p["at_risk"]] == ["S-02"]
+    assert "S-01" in p["at_risk"][0][1] and "did not finish early enough" in p["at_risk"][0][1]
+    assert "2027-01-29" in p["at_risk"][0][1]
+
+
+def test_planner_schedules_a_dependent_on_time_when_its_dependency_finishes_early():
+    dep = mk("S-01")
+    dep.wsjf["score"], dep.wsjf["job_size"] = 9.0, 2
+    a = mk("S-02", effective="2027-02-12")  # sprint 2 is the last on-time sprint
+    a.wsjf["job_size"] = 2
+    a.depends_on = ["S-01"]
+    p = planner.plan([dep, a], capacity=5, start="2027-01-15")
+    assert sprint_of(p, "S-01") == 0
+    assert sprint_of(p, "S-02") == 1
+    assert p["sprints"][1]["stories"][0][1] == "deadline: effective 2027-02-12"
+    assert p["at_risk"] == []
+
+
 def test_planner_text_shows_the_blocked_bucket():
     a = mk("S-01")
     a.depends_on = ["S-09"]

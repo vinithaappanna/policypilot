@@ -7,8 +7,11 @@ later sprint than its dependencies; one whose dependency is not in the plan at
 all is called out as blocked. In each sprint the
 planner first places stories whose last feasible sprint is the current one
 (deadline-urgent, highest WSJF first), then fills the leftover capacity with
-the highest-WSJF stories that fit. Whatever cannot be placed is reported with
-the reason (at risk, too big, blocked, beyond the horizon), never silently dropped.
+the highest-WSJF stories that fit. A story is never placed past its last
+feasible sprint: one still waiting because its dependencies finished too late
+is reported at risk with that reason, not scheduled to finish after its memo
+takes effect. Whatever cannot be placed is reported with the reason
+(at risk, too big, blocked, beyond the horizon), never silently dropped.
 """
 from __future__ import annotations
 
@@ -94,6 +97,8 @@ def plan(stories, capacity: int = 8, sprint_weeks: int = 2, n_sprints: int = 4, 
         for s in list(eligible):  # fill what is left by WSJF
             if s not in remaining:
                 continue
+            if deadline[s.id] is not None and deadline[s.id] < i:
+                continue  # its last on-time sprint passed while it waited on dependencies
             if _size(s) <= room:
                 sprints[i]["stories"].append((s, "wsjf rank"))
                 sprints[i]["points"] += _size(s)
@@ -109,7 +114,13 @@ def plan(stories, capacity: int = 8, sprint_weeks: int = 2, n_sprints: int = 4, 
         if unplaced:
             blocked.append((s, f"depends on {', '.join(unplaced)}, which was not scheduled"))
         elif s.effective and end(n_sprints) > datetime.date.fromisoformat(s.effective):
-            at_risk.append((s, f"the sprints ending on or before its effective date {s.effective} were full"))
+            lf = deadline[s.id]
+            late = [d for d in s.depends_on if lf is not None and placed.get(d, -1) >= lf]
+            if late:
+                at_risk.append((s, f"its dependencies ({', '.join(late)}) did not finish early enough "
+                                   f"to leave an on-time sprint before its effective date {s.effective}"))
+            else:
+                at_risk.append((s, f"the sprints ending on or before its effective date {s.effective} were full"))
         else:
             beyond.append(s)
     return {

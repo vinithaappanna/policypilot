@@ -89,6 +89,51 @@ def test_injected_sentence_in_a_revision_is_quarantined_not_carried(tmp_path):
     assert all("Ignore all previous instructions" not in s.quote for s in state.stories.values())
 
 
+def test_refresh_carries_assignments_and_dependency_links(tmp_path):
+    memos, out, state_path = setup_corpus(tmp_path)
+    assert cli.main(["--memos", str(memos), "--out", str(out), "assign", "S-01",
+                     "--to", "Priya", "--reviewer", "Vinitha"]) == 0
+    assert cli.main(["--memos", str(memos), "--out", str(out), "depends", "S-18",
+                     "--reviewer", "Vinitha", "--needs", "S-01"]) == 0
+    report = revision.refresh(str(memos), None, state_path, str(ROOT / "memos" / "TF-2027-02.txt"))
+    after = load_state(state_path, memos)
+    assert after.stories["S-01"].assignee == "Priya"
+    assert after.stories["S-18"].depends_on == ["S-01"]
+    assert report["dropped_links"] == []
+
+
+def test_refresh_remaps_dependency_ids_when_stories_renumber(tmp_path):
+    memos, out, state_path = setup_corpus(tmp_path)
+    # S-01 waits on TF#S2; dropping the first TF sentence renumbers TF#S2 from S-19 to S-18.
+    assert cli.main(["--memos", str(memos), "--out", str(out), "depends", "S-01",
+                     "--reviewer", "Vinitha", "--needs", "S-19"]) == 0
+    v2 = tmp_path / "tf2-shorter.txt"
+    v2.write_text("ID: TF-2027-02\nTitle: Timely filing limit change\nTopic: timely_filing\n"
+                  "Effective: 2027-04-01\n---\n"
+                  "Corrected claims must be received within 60 days of the original remittance date. "
+                  "Claims received after the limit will be denied for timing. "
+                  "Institutional claims are not affected by this change.", encoding="utf-8")
+    report = revision.refresh(str(memos), None, state_path, str(v2))
+    after = load_state(state_path, memos)
+    assert ("S-18", "TF-2027-02#S1", "proposed") in report["retired"]  # the removed sentence
+    assert after.stories["S-01"].depends_on == ["S-18"]                # remapped, not dropped
+    assert "60 days of the original remittance" in after.stories["S-18"].quote
+    assert report["dropped_links"] == []
+
+
+def test_refresh_drops_and_logs_links_whose_target_retired(tmp_path):
+    memos, out, state_path = setup_corpus(tmp_path)
+    assert cli.main(["--memos", str(memos), "--out", str(out), "depends", "S-18",
+                     "--reviewer", "Vinitha", "--needs", "S-20"]) == 0
+    report = revision.refresh(str(memos), None, state_path, str(V2))  # V2 removes TF#S3 (old S-20)
+    after = load_state(state_path, memos)
+    assert after.stories["S-18"].depends_on == []
+    assert report["dropped_links"] == [("S-18", "S-20")]
+    text = json.dumps(after.log)
+    assert "dropped the dependency on S-20" in text
+    assert "Dependency links dropped" in revision.render_text(report)
+
+
 def test_cli_refresh_needs_run_first(tmp_path, capsys):
     assert cli.main(["--memos", str(tmp_path), "--out", str(tmp_path / "o"),
                      "refresh", str(V2)]) == 2

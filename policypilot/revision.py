@@ -5,8 +5,10 @@ Decisions are matched to stories by what they cite, not by story id, because
 story ids renumber when obligations come and go. A story keeps its approval
 only when its source sentence is unchanged and the memo's effective date did
 not move. A reworded sentence or a moved date re-proposes the story for a
-fresh decision. Obligations the revision removed retire with their history;
-new ones arrive as fresh proposals. Carries, re-proposals and retirements all
+fresh decision. Reviewer assignments and dependency links travel with the
+matched story, dependency links remapped to the new story ids; a link whose
+target retired is dropped and logged. Obligations the revision removed retire
+with their history; new ones arrive as fresh proposals. Carries, re-proposals and retirements all
 land in the decision log.
 """
 from __future__ import annotations
@@ -47,6 +49,7 @@ def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=Non
     old_by_key = {(s.memo_id, s.sid): s for s in old_state.stories.values()}
     used_old = set()
     carried, reproposed, added = [], [], []
+    matched = []  # (new story, old story, why) for every carry or re-proposal
     for sid in new_state.order:
         s = new_state.stories[sid]
         old, why = None, None
@@ -62,6 +65,7 @@ def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=Non
             added.append(s.id)
             continue
         used_old.add(old.id)
+        matched.append((s, old, why))
         old_status = old_state.status[old.id]
         if why is None:
             if old_status != "proposed":
@@ -85,11 +89,28 @@ def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=Non
                            f"retired {old.id} ({old.memo_id}#{old.sid}, was {old_state.status[old.id]}): "
                            "source sentence removed by the revision")
 
+    # Reviewer metadata follows the story across the rebuild: the assignment is
+    # still who should decide, and dependency links are remapped to the new
+    # story ids. A link whose target retired is dropped, and that is logged.
+    id_map = {old.id: s.id for s, old, _why in matched}
+    dropped_links = []
+    for s, old, _why in matched:
+        if old.assignee:
+            s.assignee = old.assignee
+        if old.depends_on:
+            s.depends_on = [id_map[d] for d in old.depends_on if d in id_map]
+            for d in old.depends_on:
+                if d not in id_map:
+                    dropped_links.append((s.id, d))
+                    new_state.note("refresh", s.id, REVIEWER,
+                                   f"dropped the dependency on {d}: that story was retired by the revision")
+
     new_state.save(state_path)
     return {
         "memo": new_memo.id, "title": new_memo.title, "file": target.name,
         "diff": report_diff, "carried": carried, "reproposed": reproposed,
         "retired": retired, "added": added, "quarantined": result.quarantined,
+        "dropped_links": dropped_links,
         "stories": len(new_state.order),
     }
 
@@ -114,6 +135,10 @@ def render_text(report: dict) -> str:
             lines.append(f"  {old_id} ({cite}, was {old_status})")
     if report["added"]:
         lines.append("New obligations turned into stories: " + ", ".join(report["added"]))
-    if not (report["carried"] or report["reproposed"] or report["retired"] or report["added"]):
+    if report.get("dropped_links"):
+        lines.append("Dependency links dropped because the target story retired: " +
+                     ", ".join(f"{sid} no longer waits on {dep}" for sid, dep in report["dropped_links"]))
+    if not (report["carried"] or report["reproposed"] or report["retired"] or report["added"]
+            or report.get("dropped_links")):
         lines.append("No obligation changes; every decision stands.")
     return "\n".join(lines)

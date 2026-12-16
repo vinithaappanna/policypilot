@@ -184,6 +184,32 @@ def log_md(state) -> str:
     return "\n".join(out + [""])
 
 
+def log_text(log, ids=None, reviewer=None, last=None) -> str:
+    """The decision log as plain text, oldest first, optionally filtered.
+
+    ids keeps entries logged against those story ids, reviewer keeps one
+    reviewer's entries, and last keeps only the newest few after filtering.
+    """
+    entries = list(log)
+    if ids:
+        keep = set(ids)
+        entries = [e for e in entries if e["story"] in keep]
+    if reviewer:
+        entries = [e for e in entries if e["reviewer"] == reviewer.strip()]
+    if last is not None:
+        entries = entries[-last:]
+    if not entries:
+        return "No matching log entries." if (ids or reviewer or last is not None) and log else \
+            "No decisions logged yet. Nothing is accepted."
+    lines = []
+    for e in entries:
+        line = f"#{e['seq']} {e['at']}  {e['action']} {e['story']} ({e['reviewer']})"
+        if e["detail"]:
+            line += f": {e['detail']}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
 _CSS = """
 :root{--ink:#14213d;--mut:#5c677d;--acc:#0b7285;--bg:#f6f8fa;--ok:#2b8a3e;--bad:#c92a2a;--warn:#e67700}
 *{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}

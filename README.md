@@ -46,6 +46,7 @@ python -m policypilot comment S-03 --reviewer "Your Name" --text "payer confirme
 python -m policypilot reopen S-07 --reviewer "Your Name" --reason "budget restored for Q3"
 python -m policypilot depends S-12 --reviewer "Your Name" --needs S-05   # S-12 starts only after S-05 finishes
 python -m policypilot assign S-03 --reviewer "Your Name" --to "Priya"   # route it to its reviewer
+python -m policypilot log S-03   # its decision history; no ids prints the whole log
 python -m policypilot eval      # score against the gold answers; exit 1 if a gate fails
 python -m policypilot diff memos/TF-2027-02.txt data/revisions/TF-2027-02.v2.txt   # what changed between two versions of a memo
 python -m policypilot ingest payer-memo.pdf --id PA-2027-09 --title "Prior auth update" --topic prior_auth --effective 2027-03-01
@@ -138,6 +139,11 @@ a declined story back to proposed with a required reason, and
 `python -m policypilot comment` records a reviewer remark on any story without
 changing its state. Both land in the decision log, and comments show on the
 story's full card so the next reviewer sees the conversation.
+
+`python -m policypilot log` prints the decision log itself, oldest first, one
+line per entry: sequence, time, action, story, reviewer and detail. Give it
+story ids to see one story's history, `--reviewer` to see one person's
+activity, or `--last N` for just the newest entries.
 
 `python -m policypilot depends` declares that one story needs others to finish
 first. Cycles, self-dependencies and dependencies on declined stories are

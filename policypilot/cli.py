@@ -1,4 +1,4 @@
-"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest, digest, coverage, rescore, reopen, comment, depends, assign."""
+"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest, digest, coverage, rescore, reopen, comment, depends, assign, log."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,8 @@ from .memos import MemoError, load_corpus, parse_memo
 from .models import KINDS
 
 COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan",
-            "refresh", "ingest", "digest", "coverage", "rescore", "reopen", "comment", "depends", "assign")
+            "refresh", "ingest", "digest", "coverage", "rescore", "reopen", "comment", "depends", "assign",
+            "log")
 
 
 def _parser():
@@ -87,6 +88,10 @@ def _parser():
     g.add_argument("--effective", default=None, help="YYYY-MM-DD")
     dg = sub.add_parser("digest", help="what needs attention today: decisions, blocks, deadlines, sprint risk")
     dg.add_argument("--days", type=int, default=45, help="window for 'effective soon'")
+    lg = sub.add_parser("log", help="print the decision log; filter by story ids, reviewer, or newest entries")
+    lg.add_argument("ids", nargs="*", help="only entries logged against these story ids")
+    lg.add_argument("--reviewer", help="only entries by this reviewer")
+    lg.add_argument("--last", type=int, help="only the newest N entries after filtering")
     cv = sub.add_parser("coverage", help="which rules, systems and obligation kinds the memos touch")
     sub.add_parser("demo", help="run and print the proposals plus eval; approves nothing")
     return p
@@ -271,6 +276,14 @@ def main(argv=None) -> int:
         elif args.cmd == "digest":
             state = _loaded(args)
             print(digest.render_text(digest.build(state, args.as_of, args.days)))
+        elif args.cmd == "log":
+            state = _loaded(args)
+            for sid in args.ids:
+                if sid not in state.stories:
+                    raise gate.GateError(f"unknown story {sid}")
+            if args.last is not None and args.last < 1:
+                raise gate.GateError("--last must be at least 1")
+            print(render.log_text(state.log, ids=args.ids, reviewer=args.reviewer, last=args.last))
         elif args.cmd == "coverage":
             result = pipeline.run(args.memos, args.map, args.as_of)
             print(coverage.render_text(coverage.build(result, mapper.load_map(args.map))))

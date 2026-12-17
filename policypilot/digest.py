@@ -39,7 +39,7 @@ def build(state, as_of: str, soon_days: int = 45) -> dict:
             declined_coming.append((s, d))
     for bucket in (soon, in_effect, declined_coming):
         bucket.sort(key=lambda t: (t[1], t[0].id))
-    risk = planner.plan(g["accepted"])["at_risk"] if g["accepted"] else []
+    sprint_plan = planner.plan(g["accepted"], start=as_of) if g["accepted"] else None
     owners = {}
     for s in g["awaiting"] + g["blocked"]:
         if s.assignee:
@@ -55,7 +55,8 @@ def build(state, as_of: str, soon_days: int = 45) -> dict:
         "soon": soon,
         "in_effect": in_effect,
         "declined_coming": declined_coming,
-        "sprint_risk": risk,
+        "sprint_risk": sprint_plan["at_risk"] if sprint_plan else [],
+        "dependency_blocked": sprint_plan["blocked"] if sprint_plan else [],
     }
 
 
@@ -107,6 +108,11 @@ def render_text(r: dict) -> str:
         lines.append(f"  SPRINT RISK ({len(r['sprint_risk'])}): accepted stories that cannot finish "
                      "before the memo takes effect")
         for s, why in r["sprint_risk"]:
+            lines.append(f"    {s.id} {s.title}: {why}")
+    if r["dependency_blocked"]:
+        shown = True
+        lines.append(f"  DEPENDENCY BLOCKED ({len(r['dependency_blocked'])}): accepted stories with unscheduled prerequisites")
+        for s, why in r["dependency_blocked"]:
             lines.append(f"    {s.id} {s.title}: {why}")
     if not shown:
         lines.append("  Nothing needs attention: every proposed story has a decision and no rule "

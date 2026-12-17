@@ -105,9 +105,10 @@ and why. It lists proposed stories waiting on a decision, critic-blocked
 stories and how to unblock them, approvals made over the critic's objection
 (the override claim still needs verifying), accepted stories whose rule takes
 effect soon (`--days` sets the window, default 45) or already, declined
-stories whose payer rule comes anyway, and sprint-plan items that cannot
-finish in time. The digest invents no new judgments; it surfaces what the
-crew and the reviewer already said, ordered by urgency.
+stories whose payer rule comes anyway, and accepted work that cannot finish
+in time or is blocked by unscheduled prerequisites. The CLI digest and
+exported `digest.md` assess sprint risk from the report date (`--as-of`),
+without changing the stored WSJF scores.
 
 ## Sprint planning
 

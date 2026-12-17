@@ -124,3 +124,33 @@ def test_cli_digest_and_export(tmp_path, capsys):
     assert cli.main(["--out", out, "export"]) == 0
     md = Path(out, "digest.md").read_text(encoding="utf-8")
     assert "# Backlog digest" in md and "## Decide (19)" in md and "S-07" in md
+
+
+def test_sprint_risk_uses_the_digest_date_not_the_saved_score_date():
+    story = mk("S-01", effective="2027-02-01")
+    st = state_of(story)
+    st.approve(story.id, "V")
+    assert digest.build(st, AS_OF)["sprint_risk"] == []
+    as_of = "2027-01-25"
+    report = digest.build(st, as_of)
+    assert [s.id for s, _why in report["sprint_risk"]] == [story.id]
+    assert "SPRINT RISK (1)" in digest.render_text(report)
+    assert "## Sprint risk (1)" in render.digest_md(st, as_of)
+    assert story.wsjf["as_of"] == AS_OF
+
+
+def test_digest_surfaces_accepted_stories_blocked_by_dependencies():
+    work, prerequisite = mk("S-01"), mk("S-02")
+    st = state_of(work, prerequisite)
+    st.depends(work.id, "V", [prerequisite.id])
+    st.approve(work.id, "V")
+    st.reject(prerequisite.id, "V", "not this quarter")
+    report = digest.build(st, AS_OF)
+    assert report["sprint_risk"] == []
+    [(blocked, reason)] = report["dependency_blocked"]
+    assert blocked.id == work.id and prerequisite.id in reason
+    text, md = digest.render_text(report), render.digest_md(st, AS_OF)
+    assert "DEPENDENCY BLOCKED (1)" in text and "## Dependency blocked (1)" in md
+    assert work.id in text and prerequisite.id in text
+    assert work.id in md and prerequisite.id in md
+    assert "Nothing needs attention" not in text and "Nothing needs attention" not in md

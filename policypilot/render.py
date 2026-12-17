@@ -168,6 +168,9 @@ def digest_md(state, as_of, soon_days=45) -> str:
     if r["sprint_risk"]:
         out.append(f"## Sprint risk ({len(r['sprint_risk'])})")
         out += [f"- **{s.id}** {s.title}: {why}" for s, why in r["sprint_risk"]] + [""]
+    if r["dependency_blocked"]:
+        out.append(f"## Dependency blocked ({len(r['dependency_blocked'])})")
+        out += [f"- **{s.id}** {s.title}: {why}" for s, why in r["dependency_blocked"]] + [""]
     if len(out) == 4:
         out.append("Nothing needs attention: every proposed story has a decision and no rule date is close.")
         out.append("")

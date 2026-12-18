@@ -21,7 +21,8 @@ def _parser():
     p.add_argument("--memos", default=str(mapper.ROOT / "memos"))
     p.add_argument("--map", default=None)
     p.add_argument("--out", default="out")
-    p.add_argument("--as-of", default=DEFAULT_AS_OF)
+    p.add_argument("--as-of", default=DEFAULT_AS_OF,
+                   help="date for scoring fresh runs and starting sprint plans (default: %(default)s)")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="run the agents and write proposals (nothing approved)")
     r.add_argument("--live", action="store_true", help="let a live model reword the 'want' line")
@@ -218,7 +219,7 @@ def main(argv=None) -> int:
             (out / "backlog.md").write_text(render.backlog_md(state, result), encoding="utf-8")
             (out / "traceability.csv").write_text(render.trace_csv(state), encoding="utf-8")
             (out / "decision_log.md").write_text(render.log_md(state), encoding="utf-8")
-            (out / "sprint_plan.md").write_text(render.plan_md(state), encoding="utf-8")
+            (out / "sprint_plan.md").write_text(render.plan_md(state, start=result.as_of), encoding="utf-8")
             (out / "digest.md").write_text(render.digest_md(state, result.as_of), encoding="utf-8")
             print(f"wrote backlog.md, traceability.csv, decision_log.md, sprint_plan.md, digest.md in {out}")
         elif args.cmd == "eval":
@@ -250,7 +251,8 @@ def main(argv=None) -> int:
                 print("No accepted stories to plan. Approve some first, or preview with --include-awaiting.")
             else:
                 print(planner.render_text(
-                    planner.plan(stories, args.capacity, args.sprint_weeks, args.sprints), preview=preview))
+                    planner.plan(stories, args.capacity, args.sprint_weeks, args.sprints, start=args.as_of),
+                    preview=preview))
         elif args.cmd == "refresh":
             report = revision.refresh(args.memos, args.map, _state_path(args.out), args.new_memo, args.as_of)
             print(revision.render_text(report))

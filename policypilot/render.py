@@ -65,14 +65,14 @@ def trace_csv(state) -> str:
     return buf.getvalue()
 
 
-def plan_md(state, capacity=8, sprint_weeks=2, n_sprints=4) -> str:
+def plan_md(state, capacity=8, sprint_weeks=2, n_sprints=4, *, start=None) -> str:
     from . import planner as pl
 
     accepted = state.groups()["accepted"]
     out = ["# Sprint plan", ""]
     if not accepted:
         return "\n".join(out + ["_No accepted stories yet. Nothing is planned until a named reviewer approves it._", ""])
-    p = pl.plan(accepted, capacity, sprint_weeks, n_sprints)
+    p = pl.plan(accepted, capacity, sprint_weeks, n_sprints, start=start)
     out.append(
         f"Accepted stories packed deadlines-first into {sprint_weeks}-week sprints "
         f"at {capacity} points each, starting {p['start']}. A story is done when its sprint ends."

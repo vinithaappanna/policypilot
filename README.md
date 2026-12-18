@@ -117,7 +117,11 @@ sprints of fixed capacity (8 job-size points, 2 weeks, 4 sprints ahead; tune
 with `--capacity`, `--sprint-weeks`, `--sprints`). A story counts as done when
 its sprint ends, so a story whose memo takes effect on a date must sit in a
 sprint that ends on or before that date. Deadline-urgent stories go first,
-then the rest fill by WSJF. Anything that cannot fit is reported with the
+then the rest fill by WSJF. The CLI plan and exported `sprint_plan.md` start
+on the report date, the same date the digest uses to assess sprint risk. Set
+it with `python -m policypilot --as-of 2027-02-01 plan` (or `export`); the
+sample default is `2027-01-15`. Changing it does not rescore saved stories.
+Anything that cannot fit is reported with the
 reason: at risk (no room before the deadline), too big for one sprint, or
 beyond the planning horizon. Nothing is silently dropped. With nothing
 accepted yet, `--include-awaiting` previews the plan over the critic-passing

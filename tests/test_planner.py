@@ -181,3 +181,32 @@ def test_site_plan_section_is_escaped(tmp_path):
     page = render.site_html(st, result, evalrun.evaluate(result))
     assert "Sprint plan (preview)" in page
     assert "<script>alert" not in page and "&lt;script&gt;" in page
+
+
+def test_cli_plan_and_export_use_report_date_without_rescoring(tmp_path, capsys):
+    out = _cli_run(tmp_path, capsys)
+    assert cli.main(["--out", out, "approve", "S-07", "--reviewer", "Vinitha"]) == 0
+    capsys.readouterr()
+    path = Path(out) / "review_state.json"
+    saved = path.read_bytes()
+    for as_of, at_risk in [("2027-02-01", False), ("2027-02-02", True)]:
+        args = ["--out", out, "--as-of", as_of]
+        assert cli.main(args + ["plan"]) == 0
+        text = capsys.readouterr().out
+        assert f"starting {as_of}" in text
+        assert ("AT RISK" in text) == at_risk
+        assert cli.main(args + ["export"]) == 0
+        capsys.readouterr()
+        exported = (Path(out) / "sprint_plan.md").read_text()
+        digest = (Path(out) / "digest.md").read_text()
+        assert f"starting {as_of}" in exported
+        assert ("## At risk" in exported) == at_risk
+        assert ("## Sprint risk" in digest) == at_risk
+    assert path.read_bytes() == saved
+
+
+def test_cli_plan_preview_uses_report_date(tmp_path, capsys):
+    out = _cli_run(tmp_path, capsys)
+    assert cli.main(["--out", out, "--as-of", "2027-02-02", "plan", "--include-awaiting"]) == 0
+    text = capsys.readouterr().out
+    assert "preview" in text and "starting 2027-02-02" in text

@@ -247,9 +247,12 @@ class ReviewState:
             "log": self.log,
         }
 
-    def save(self, path):
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        Path(path).write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
+    def save(self, path, *, exclusive=False):
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(self.to_dict(), indent=2)
+        with path.open("x" if exclusive else "w", encoding="utf-8") as handle:
+            handle.write(payload)
 
     @classmethod
     def load(cls, path, memos_by_id, clock=_now):
@@ -262,5 +265,5 @@ class ReviewState:
         except FileNotFoundError:
             raise GateError(f"no review state at {path}; run `python -m policypilot run` first") from None
         except (KeyError, TypeError, ValueError):
-            raise GateError(f"review state at {path} is unreadable; run again to rebuild it") from None
+            raise GateError(f"review state at {path} is unreadable; restore a backup or run with a new --out directory") from None
         return state

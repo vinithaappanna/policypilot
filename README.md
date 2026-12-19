@@ -56,6 +56,10 @@ python -m policypilot plan --include-awaiting   # preview the plan before anythi
 python -m policypilot site      # regenerate docs/index.html
 ```
 
+`run` starts a new review and will not overwrite an existing `review_state.json`.
+Use `python -m policypilot --out out-fresh run` for a separate backlog, or
+`refresh` to revise a memo and carry forward eligible decisions.
+
 Each story in `traceability.csv` links memo sentence, story, rules and systems.
 
 ## Memo diff

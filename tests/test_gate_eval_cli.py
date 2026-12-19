@@ -153,3 +153,29 @@ def test_every_command_is_documented_in_the_readme():
     readme = (Path(__file__).resolve().parent.parent / "README.md").read_text()
     for c in cli.COMMANDS:
         assert f"python -m policypilot {c}" in readme or f"policypilot {c}" in readme, c
+
+
+def test_cli_run_preserves_existing_review_state(tmp_path, capsys):
+    out = tmp_path / "out"
+    args = ["--out", str(out)]
+    assert cli.main(args + ["run"]) == 0
+    assert cli.main(args + ["approve", "S-01", "--reviewer", "Demo Reviewer"]) == 0
+    assert cli.main(args + ["comment", "S-01", "--reviewer", "Demo Reviewer", "--text", "Ready for planning"]) == 0
+    path = out / "review_state.json"
+    before = path.read_bytes()
+    capsys.readouterr()
+    assert cli.main(args + ["run"]) == 2
+    err = capsys.readouterr().err
+    assert "already exists" in err and "--out" in err and "refresh" in err
+    assert path.read_bytes() == before
+    fresh_out = tmp_path / "new-run"
+    assert cli.main(["--out", str(fresh_out), "run"]) == 0
+    assert (fresh_out / path.name).is_file() and path.read_bytes() == before
+
+
+def test_cli_run_does_not_replace_unreadable_state(tmp_path, capsys):
+    path = tmp_path / "review_state.json"
+    path.write_text("incomplete state", encoding="utf-8")
+    assert cli.main(["--out", str(tmp_path), "run"]) == 2
+    assert "already exists" in capsys.readouterr().err
+    assert path.read_text(encoding="utf-8") == "incomplete state"

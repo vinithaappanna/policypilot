@@ -24,7 +24,7 @@ def _parser():
     p.add_argument("--as-of", default=DEFAULT_AS_OF,
                    help="date for scoring fresh runs and starting sprint plans (default: %(default)s)")
     sub = p.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("run", help="run the agents and write proposals (nothing approved)")
+    r = sub.add_parser("run", help="start a new review state with unapproved proposals")
     r.add_argument("--live", action="store_true", help="let a live model reword the 'want' line")
     sh = sub.add_parser("show", help="print the backlog by status, or full cards for the given story ids")
     sh.add_argument("ids", nargs="*")
@@ -137,11 +137,19 @@ def main(argv=None) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.cmd == "run":
+            path = _state_path(args.out)
+            already_exists = (f"review state already exists at {path}; choose a new --out directory "
+                              "for a fresh run, or use refresh to revise a memo")
+            if path.exists() or path.is_symlink():
+                raise gate.GateError(already_exists)
             model = HTTPChatModel() if args.live else None
             result, state = _fresh(args, model)
-            state.save(_state_path(args.out))
+            try:
+                state.save(path, exclusive=True)
+            except FileExistsError:
+                raise gate.GateError(already_exists) from None
             print(f"{len(result.stories)} stories proposed from {len(result.memos)} memos; nothing is approved yet.")
-            print(f"Saved {_state_path(args.out)}")
+            print(f"Saved {path}")
             _print_groups(state, result)
         elif args.cmd == "show":
             state = _loaded(args)

@@ -165,8 +165,9 @@ def main(argv=None) -> int:
             state = _loaded(args)
             for sid in args.ids:
                 state.approve(sid, args.reviewer, args.override_critic)
-                print(f"approved {sid} by {args.reviewer}")
             state.save(_state_path(args.out))
+            for sid in args.ids:
+                print(f"approved {sid} by {args.reviewer.strip()}")
         elif args.cmd == "reject":
             state = _loaded(args)
             state.reject(args.id, args.reviewer, args.reason)
@@ -197,11 +198,12 @@ def main(argv=None) -> int:
             state = _loaded(args)
             if args.clear:
                 state.unassign(args.id, args.reviewer)
-                print(f"{args.id} is unassigned")
+                message = f"{args.id} is unassigned"
             else:
                 state.assign(args.id, args.reviewer, args.to)
-                print(f"assigned {args.id} to {args.to.strip()}")
+                message = f"assigned {args.id} to {state.stories[args.id].assignee}"
             state.save(_state_path(args.out))
+            print(message)
         elif args.cmd == "edit":
             state = _loaded(args)
             state.edit(args.id, args.reviewer, args.field, args.value)

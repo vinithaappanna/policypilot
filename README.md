@@ -60,6 +60,10 @@ python -m policypilot site      # regenerate docs/index.html
 Use `python -m policypilot --out out-fresh run` for a separate backlog, or
 `refresh` to revise a memo and carry forward eligible decisions.
 
+When approving several story IDs at once, if any approval fails validation,
+none of the approvals in that command are saved. The CLI confirms only after
+saving the batch.
+
 Each story in `traceability.csv` links memo sentence, story, rules and systems.
 
 ## Memo diff

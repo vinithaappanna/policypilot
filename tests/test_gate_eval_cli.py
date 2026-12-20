@@ -179,3 +179,44 @@ def test_cli_run_does_not_replace_unreadable_state(tmp_path, capsys):
     assert cli.main(["--out", str(tmp_path), "run"]) == 2
     assert "already exists" in capsys.readouterr().err
     assert path.read_text(encoding="utf-8") == "incomplete state"
+
+
+def test_cli_batch_approval_reports_nothing_saved_if_one_story_is_unknown(tmp_path, capsys):
+    args = ["--out", str(tmp_path)]
+    assert cli.main(args + ["run"]) == 0
+    path = tmp_path / "review_state.json"
+    before = path.read_bytes()
+    capsys.readouterr()
+    assert cli.main(args + ["approve", "S-01", "S-99", "--reviewer", "Demo Reviewer"]) == 2
+    captured = capsys.readouterr()
+    assert "unknown story S-99" in captured.err
+    assert captured.out == ""
+    assert path.read_bytes() == before
+    assert cli.main(args + ["approve", "S-01", "S-02", "--reviewer", "Demo Reviewer"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "approved S-01 by Demo Reviewer", "approved S-02 by Demo Reviewer",
+    ]
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert [saved["status"][sid] for sid in ("S-01", "S-02")] == ["approved", "approved"]
+    assert [entry["story"] for entry in saved["log"]] == ["S-01", "S-02"]
+
+
+@pytest.mark.parametrize("command", [
+    ["approve", "S-01"],
+    ["assign", "S-01", "--to", "Casey"],
+    ["assign", "S-01", "--clear"],
+])
+def test_cli_does_not_confirm_review_updates_when_saving_fails(tmp_path, capsys, monkeypatch, command):
+    args = ["--out", str(tmp_path)]
+    assert cli.main(args + ["run"]) == 0
+    assert cli.main(args + ["assign", "S-01", "--reviewer", "Demo Reviewer", "--to", "Morgan"]) == 0
+    capsys.readouterr()
+
+    def fail_to_save(self, path):
+        raise OSError("simulated write failure")
+
+    monkeypatch.setattr(gate.ReviewState, "save", fail_to_save)
+    assert cli.main(args + command + ["--reviewer", "Demo Reviewer"]) == 2
+    captured = capsys.readouterr()
+    assert "simulated write failure" in captured.err
+    assert captured.out == ""

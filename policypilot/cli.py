@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import DEFAULT_AS_OF, DISCLAIMER, coverage, digest, evalrun, gate, mapper, pdf, pipeline, planner, render, revision
+from . import DEFAULT_AS_OF, DISCLAIMER, coverage, digest, evalrun, files, gate, mapper, pdf, pipeline, planner, render, revision
 from .llm import HTTPChatModel, ModelError
 from .memos import MemoError, load_corpus, parse_memo
 from .models import KINDS
@@ -279,7 +279,7 @@ def main(argv=None) -> int:
             if memo.id in existing:
                 raise MemoError(f"memo id {memo.id} is already in the corpus; use refresh for a revision")
             target = folder / f"{memo.id}.txt"
-            target.write_text(memo_text, encoding="utf-8")
+            files.write_bytes(target, memo_text.encode("utf-8"), exclusive=True)
             print(f"wrote {target} ({len(memo.sentences)} sentences) from {args.pdf}")
             if memo.flagged:
                 held = ", ".join(f"{memo.id}#{sid}" for sid in sorted(memo.flagged))

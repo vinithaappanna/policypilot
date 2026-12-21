@@ -9,7 +9,7 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
-from . import critic
+from . import critic, files
 from .models import Story
 
 EDITABLE = ("title", "want", "benefit")
@@ -251,8 +251,7 @@ class ReviewState:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(self.to_dict(), indent=2)
-        with path.open("x" if exclusive else "w", encoding="utf-8") as handle:
-            handle.write(payload)
+        files.write_bytes(path, payload.encode("utf-8"), exclusive=exclusive)
 
     @classmethod
     def load(cls, path, memos_by_id, clock=_now):

@@ -64,6 +64,13 @@ When approving several story IDs at once, if any approval fails validation,
 none of the approvals in that command are saved. The CLI confirms only after
 saving the batch.
 
+A save that fails partway (a full disk, an interrupted process) leaves the
+previous `review_state.json` as it was. The same goes for memo files: `ingest`
+removes a memo it could not finish writing, and `refresh` puts the old memo
+back if it cannot save the matching review state. A process killed outright can
+leave a `.tmp` file behind, and one killed during a `refresh` or `ingest` can
+skip that cleanup, so keep the memos under version control.
+
 Each story in `traceability.csv` links memo sentence, story, rules and systems.
 
 ## Memo diff
@@ -205,7 +212,7 @@ the crew would do on real payer documents. CI fails if any gate drops.
 ```
 memos/        8 invented payer memos (one carries an injected instruction)
 data/         system map, gold answers, sample memo revision
-policypilot/  guard, memos, reader, mapper, writer, prioritizer, critic, gate, diff, revision, planner, pdf, digest, coverage, evalrun, render, cli
+policypilot/  guard, memos, reader, mapper, writer, prioritizer, critic, gate, diff, revision, planner, pdf, digest, coverage, evalrun, render, files, cli
 tests/        unit, agent, gate, eval, CLI and live-mode tests
 docs/         generated page (kept in sync by a test)
 ```

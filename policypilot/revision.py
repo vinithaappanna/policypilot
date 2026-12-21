@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import DEFAULT_AS_OF, diff as memodiff, gate, mapper, pipeline
+from . import DEFAULT_AS_OF, diff as memodiff, files, gate, mapper, pipeline
 from .memos import MemoError, load_corpus, parse_memo
 
 REVIEWER = "policypilot (memo refresh)"
@@ -40,72 +40,78 @@ def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=Non
     # sentence ids the diff matched as the same obligation reworded: new sid -> old sid
     changed_pairs = {c.new.sid: c.old.sid for c in report_diff["changes"] if c.kind == "changed"}
 
-    target.write_text(text, encoding="utf-8")  # the corpus now holds the revision
+    original = target.read_bytes()
+    files.write_bytes(target, text.encode("utf-8"))  # the corpus now holds the revision
+    try:
 
-    result = pipeline.run(memo_dir, map_path, as_of or DEFAULT_AS_OF)
-    new_state = gate.ReviewState(result.stories, result.memos_by_id, clock or gate._now)
-    new_state.log = list(old_state.log)  # the decision history survives the rebuild
+        result = pipeline.run(memo_dir, map_path, as_of or DEFAULT_AS_OF)
+        new_state = gate.ReviewState(result.stories, result.memos_by_id, clock or gate._now)
+        new_state.log = list(old_state.log)  # the decision history survives the rebuild
 
-    old_by_key = {(s.memo_id, s.sid): s for s in old_state.stories.values()}
-    used_old = set()
-    carried, reproposed, added = [], [], []
-    matched = []  # (new story, old story, why) for every carry or re-proposal
-    for sid in new_state.order:
-        s = new_state.stories[sid]
-        old, why = None, None
-        for o in old_state.stories.values():  # same obligation, same words
-            if o.id not in used_old and o.memo_id == s.memo_id and o.quote == s.quote:
-                old, why = o, (None if o.effective == s.effective else "effective date moved")
-                break
-        if old is None and s.memo_id == new_memo.id and s.sid in changed_pairs:
-            o = old_by_key.get((s.memo_id, changed_pairs[s.sid]))  # same obligation, reworded
-            if o is not None and o.id not in used_old:
-                old, why = o, "quote changed"
-        if old is None:
-            added.append(s.id)
-            continue
-        used_old.add(old.id)
-        matched.append((s, old, why))
-        old_status = old_state.status[old.id]
-        if why is None:
-            if old_status != "proposed":
-                new_state.status[s.id] = old_status
-                carried.append((s.id, old.id, old_status))
-                new_state.note("refresh", s.id, REVIEWER,
-                               f"carried {old_status} from {old.id}; source sentence and effective date unchanged")
-        else:
-            reproposed.append((s.id, old.id, old_status, why))
-            if old_status != "proposed":
-                new_state.note("refresh", s.id, REVIEWER,
-                               f"re-proposed after memo revision (was {old.id}, {old_status}; {why}); "
-                               "needs a fresh decision")
-    retired = []
-    for old in old_state.stories.values():
-        if old.id in used_old:
-            continue
-        retired.append((old.id, f"{old.memo_id}#{old.sid}", old_state.status[old.id]))
-        if old_state.status[old.id] != "proposed":
-            new_state.note("refresh", old.id, REVIEWER,
-                           f"retired {old.id} ({old.memo_id}#{old.sid}, was {old_state.status[old.id]}): "
-                           "source sentence removed by the revision")
-
-    # Reviewer metadata follows the story across the rebuild: the assignment is
-    # still who should decide, and dependency links are remapped to the new
-    # story ids. A link whose target retired is dropped, and that is logged.
-    id_map = {old.id: s.id for s, old, _why in matched}
-    dropped_links = []
-    for s, old, _why in matched:
-        if old.assignee:
-            s.assignee = old.assignee
-        if old.depends_on:
-            s.depends_on = [id_map[d] for d in old.depends_on if d in id_map]
-            for d in old.depends_on:
-                if d not in id_map:
-                    dropped_links.append((s.id, d))
+        old_by_key = {(s.memo_id, s.sid): s for s in old_state.stories.values()}
+        used_old = set()
+        carried, reproposed, added = [], [], []
+        matched = []  # (new story, old story, why) for every carry or re-proposal
+        for sid in new_state.order:
+            s = new_state.stories[sid]
+            old, why = None, None
+            for o in old_state.stories.values():  # same obligation, same words
+                if o.id not in used_old and o.memo_id == s.memo_id and o.quote == s.quote:
+                    old, why = o, (None if o.effective == s.effective else "effective date moved")
+                    break
+            if old is None and s.memo_id == new_memo.id and s.sid in changed_pairs:
+                o = old_by_key.get((s.memo_id, changed_pairs[s.sid]))  # same obligation, reworded
+                if o is not None and o.id not in used_old:
+                    old, why = o, "quote changed"
+            if old is None:
+                added.append(s.id)
+                continue
+            used_old.add(old.id)
+            matched.append((s, old, why))
+            old_status = old_state.status[old.id]
+            if why is None:
+                if old_status != "proposed":
+                    new_state.status[s.id] = old_status
+                    carried.append((s.id, old.id, old_status))
                     new_state.note("refresh", s.id, REVIEWER,
-                                   f"dropped the dependency on {d}: that story was retired by the revision")
+                                   f"carried {old_status} from {old.id}; source sentence and effective date unchanged")
+            else:
+                reproposed.append((s.id, old.id, old_status, why))
+                if old_status != "proposed":
+                    new_state.note("refresh", s.id, REVIEWER,
+                                   f"re-proposed after memo revision (was {old.id}, {old_status}; {why}); "
+                                   "needs a fresh decision")
+        retired = []
+        for old in old_state.stories.values():
+            if old.id in used_old:
+                continue
+            retired.append((old.id, f"{old.memo_id}#{old.sid}", old_state.status[old.id]))
+            if old_state.status[old.id] != "proposed":
+                new_state.note("refresh", old.id, REVIEWER,
+                               f"retired {old.id} ({old.memo_id}#{old.sid}, was {old_state.status[old.id]}): "
+                               "source sentence removed by the revision")
 
-    new_state.save(state_path)
+        # Reviewer metadata follows the story across the rebuild: the assignment is
+        # still who should decide, and dependency links are remapped to the new
+        # story ids. A link whose target retired is dropped, and that is logged.
+        id_map = {old.id: s.id for s, old, _why in matched}
+        dropped_links = []
+        for s, old, _why in matched:
+            if old.assignee:
+                s.assignee = old.assignee
+            if old.depends_on:
+                s.depends_on = [id_map[d] for d in old.depends_on if d in id_map]
+                for d in old.depends_on:
+                    if d not in id_map:
+                        dropped_links.append((s.id, d))
+                        new_state.note("refresh", s.id, REVIEWER,
+                                       f"dropped the dependency on {d}: that story was retired by the revision")
+
+        new_state.save(state_path)
+    except BaseException:
+        # without the matching review state, the corpus goes back to the old memo
+        files.write_bytes(target, original)
+        raise
     return {
         "memo": new_memo.id, "title": new_memo.title, "file": target.name,
         "diff": report_diff, "carried": carried, "reproposed": reproposed,

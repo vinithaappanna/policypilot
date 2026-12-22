@@ -44,6 +44,7 @@ python -m policypilot rescore S-03 --reviewer "Your Name" --set time-criticality
 python -m policypilot show S-03   # full card: story, criteria, source, systems, WSJF, critic verdict
 python -m policypilot comment S-03 --reviewer "Your Name" --text "payer confirmed the 90-day window by phone"
 python -m policypilot reopen S-07 --reviewer "Your Name" --reason "budget restored for Q3"
+python -m policypilot withdraw S-06 --reviewer "Your Name" --reason "approved by mistake"
 python -m policypilot depends S-12 --reviewer "Your Name" --needs S-05   # S-12 starts only after S-05 finishes
 python -m policypilot assign S-03 --reviewer "Your Name" --to "Priya"   # route it to its reviewer
 python -m policypilot log S-03   # its decision history; no ids prints the whole log
@@ -155,10 +156,16 @@ card (story, criteria, source sentence, systems, WSJF and critic verdict) so
 the reviewer can see exactly what they are disagreeing with.
 
 Decisions are reversible, never silently: `python -m policypilot reopen` brings
-a declined story back to proposed with a required reason, and
+a declined story back to proposed with a required reason,
+`python -m policypilot withdraw` does the same for an approved one, and
 `python -m policypilot comment` records a reviewer remark on any story without
-changing its state. Both land in the decision log, and comments show on the
+changing its state. All three land in the decision log, and comments show on the
 story's full card so the next reviewer sees the conversation.
+
+A withdrawn story leaves the sprint plan until someone approves it again.
+Approved stories that depend on it stay approved, are named by the command, and
+show as blocked in the plan. Files already written by `export` do not change
+until you export again.
 
 `python -m policypilot log` prints the decision log itself, oldest first, one
 line per entry: sequence, time, action, story, reviewer and detail. Give it

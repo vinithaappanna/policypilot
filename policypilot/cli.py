@@ -1,4 +1,4 @@
-"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest, digest, coverage, rescore, reopen, comment, depends, assign, log."""
+"""Command line: run, show, approve, reject, edit, export, eval, site, demo, diff, plan, refresh, ingest, digest, coverage, rescore, reopen, withdraw, comment, depends, assign, log."""
 from __future__ import annotations
 
 import argparse
@@ -13,7 +13,7 @@ from .models import KINDS
 
 COMMANDS = ("run", "show", "approve", "reject", "edit", "export", "eval", "site", "demo", "diff", "plan",
             "refresh", "ingest", "digest", "coverage", "rescore", "reopen", "comment", "depends", "assign",
-            "log")
+            "log", "withdraw")
 
 
 def _parser():
@@ -51,6 +51,10 @@ def _parser():
     ro.add_argument("id")
     ro.add_argument("--reviewer", required=True)
     ro.add_argument("--reason", required=True)
+    wd = sub.add_parser("withdraw", help="take back an approval (logged, reason required)")
+    wd.add_argument("id")
+    wd.add_argument("--reviewer", required=True)
+    wd.add_argument("--reason", required=True)
     cm = sub.add_parser("comment", help="record a reviewer remark on a story (logged, shown on its card)")
     cm.add_argument("id")
     cm.add_argument("--reviewer", required=True)
@@ -178,6 +182,13 @@ def main(argv=None) -> int:
             state.reopen(args.id, args.reviewer, args.reason)
             state.save(_state_path(args.out))
             print(f"reopened {args.id}; it awaits review again")
+        elif args.cmd == "withdraw":
+            state = _loaded(args)
+            dependents = state.withdraw(args.id, args.reviewer, args.reason)
+            state.save(_state_path(args.out))
+            print(f"withdrew approval of {args.id}; it awaits review again")
+            if dependents:
+                print(f"still approved but waiting on {args.id}: {', '.join(dependents)}")
         elif args.cmd == "comment":
             state = _loaded(args)
             state.comment(args.id, args.reviewer, args.text)

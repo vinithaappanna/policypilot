@@ -21,8 +21,10 @@ def build(state, as_of: str, soon_days: int = 45) -> dict:
     if soon_days < 0:
         raise ValueError("the soon window must be 0 days or more")
     g = state.groups()
-    overridden = sorted({e["story"] for e in state.log
-                         if e["action"] == "approve" and "critic override" in e["detail"]})
+    # An approved story the critic still rejects can only have got there by
+    # override. Reading current state, not old log entries, drops withdrawn
+    # approvals and ids that a memo refresh has since renumbered.
+    overridden = sorted((s for s in g["accepted"] if s.critic["verdict"] == "reject"), key=lambda s: s.id)
     soon, in_effect, declined_coming = [], [], []
     for s in g["accepted"]:
         d = _days(s, as_of)
@@ -51,7 +53,7 @@ def build(state, as_of: str, soon_days: int = 45) -> dict:
         "awaiting": list(g["awaiting"]),
         "blocked": list(g["blocked"]),
         "assignments": assignments,
-        "overridden": [state.stories[i] for i in overridden],
+        "overridden": overridden,
         "soon": soon,
         "in_effect": in_effect,
         "declined_coming": declined_coming,

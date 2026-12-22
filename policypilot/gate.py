@@ -127,11 +127,29 @@ class ReviewState:
         reviewer = self._need_reviewer(reviewer)
         self._story(sid)
         if self.status[sid] != "declined":
-            raise GateError(f"only declined stories can be reopened; {sid} is {self.status[sid]}")
+            hint = " (use withdraw to take back an approval)" if self.status[sid] == "approved" else ""
+            raise GateError(f"only declined stories can be reopened; {sid} is {self.status[sid]}{hint}")
         if not (reason and reason.strip()):
             raise GateError("a reason is required to reopen")
         self.status[sid] = "proposed"
         self._log("reopen", sid, reviewer, reason.strip())
+
+    def withdraw(self, sid, reviewer, reason):
+        """Take back an approval so the story needs a fresh decision, logged.
+
+        Returns the ids of approved stories that depend on this one. They stay
+        approved; the planner reports them as blocked until this is re-approved.
+        """
+        reviewer = self._need_reviewer(reviewer)
+        self._story(sid)
+        if self.status[sid] != "approved":
+            raise GateError(f"only approved stories can be withdrawn; {sid} is {self.status[sid]}")
+        if not (reason and reason.strip()):
+            raise GateError("a reason is required to withdraw an approval")
+        self.status[sid] = "proposed"
+        self._log("withdraw", sid, reviewer, reason.strip())
+        return [i for i in self.order
+                if self.status[i] == "approved" and sid in self.stories[i].depends_on]
 
     def depends(self, sid, reviewer, needs):
         """Declare that a story needs others to finish first. Cycles,

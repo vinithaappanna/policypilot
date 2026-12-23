@@ -55,11 +55,11 @@ def test_revision_reproposes_changed_and_retires_removed(tmp_path):
     repro = {new_id: (old_id, old_status, why) for new_id, old_id, old_status, why in report["reproposed"]}
     assert repro["S-18"] == ("S-18", "approved", "quote changed")
     assert repro["S-19"] == ("S-19", "approved", "effective date moved")
-    assert report["added"] == ["S-20"]                  # the resubmit obligation is new work
-    assert "resubmit" in state.stories["S-20"].quote
+    assert report["added"] == ["S-21"]                  # new work never takes a retired id
+    assert "resubmit" in state.stories["S-21"].quote
     assert report["retired"] == [("S-20", "TF-2027-02#S3", "declined")]
     text = json.dumps(state.log)
-    assert "carried approved from S-01" in text
+    assert "carried approved;" in text
     assert "re-proposed after memo revision" in text and "needs a fresh decision" in text
     assert "retired S-20 (TF-2027-02#S3, was declined)" in text
     # the corpus file itself now holds the revision
@@ -102,9 +102,9 @@ def test_refresh_carries_assignments_and_dependency_links(tmp_path):
     assert report["dropped_links"] == []
 
 
-def test_refresh_remaps_dependency_ids_when_stories_renumber(tmp_path):
+def test_refresh_keeps_ids_when_a_sentence_is_removed(tmp_path):
     memos, out, state_path = setup_corpus(tmp_path)
-    # S-01 waits on TF#S2; dropping the first TF sentence renumbers TF#S2 from S-19 to S-18.
+    # S-01 waits on TF#S2; dropping the first TF sentence must not move S-19's id.
     assert cli.main(["--memos", str(memos), "--out", str(out), "depends", "S-01",
                      "--reviewer", "Vinitha", "--needs", "S-19"]) == 0
     v2 = tmp_path / "tf2-shorter.txt"
@@ -116,8 +116,9 @@ def test_refresh_remaps_dependency_ids_when_stories_renumber(tmp_path):
     report = revision.refresh(str(memos), None, state_path, str(v2))
     after = load_state(state_path, memos)
     assert ("S-18", "TF-2027-02#S1", "proposed") in report["retired"]  # the removed sentence
-    assert after.stories["S-01"].depends_on == ["S-18"]                # remapped, not dropped
-    assert "60 days of the original remittance" in after.stories["S-18"].quote
+    assert after.stories["S-01"].depends_on == ["S-19"]
+    assert "S-18" not in after.stories
+    assert "60 days of the original remittance" in after.stories["S-19"].quote
     assert report["dropped_links"] == []
 
 
@@ -156,4 +157,39 @@ def test_cli_refresh_prints_the_full_report(tmp_path, capsys):
     text = capsys.readouterr().out
     assert "REFRESH TF-2027-02" in text and "Carried over" in text
     assert "Re-proposed after the revision" in text and "Retired by the revision" in text
-    assert "New obligations turned into stories: S-20" in text
+    assert "New obligations turned into stories: S-21" in text
+
+
+def shorter_memo(tmp_path, name, *sentences):
+    path = tmp_path / name
+    path.write_text("ID: TF-2027-02\nTitle: Timely filing limit change\nTopic: timely_filing\n"
+                    "Effective: 2027-04-01\n---\n" + " ".join(sentences), encoding="utf-8")
+    return path
+
+
+CORRECTED = "Corrected claims must be received within 60 days of the original remittance date."
+LATE = "Claims received after the limit will be denied for timing."
+LIMIT = "Institutional claims must be submitted within 90 days of discharge."
+
+
+def test_comments_and_log_stay_with_their_story_across_a_refresh(tmp_path):
+    memos, out, state_path = setup_corpus(tmp_path)
+    assert cli.main(["--memos", str(memos), "--out", str(out), "comment", "S-19",
+                     "--reviewer", "Vinitha", "--text", "about corrected claims"]) == 0
+    revision.refresh(str(memos), None, state_path, str(shorter_memo(tmp_path, "a.txt", CORRECTED, LATE)))
+    state = load_state(state_path, memos)
+    assert state.stories["S-19"].quote == CORRECTED
+    remark = next(e for e in state.log if e["action"] == "comment")
+    assert remark["story"] == "S-19"
+    assert any(e["story"] == "S-18" and "retired" in e["detail"] for e in state.log)
+
+
+def test_retired_ids_are_not_reused_by_a_later_refresh(tmp_path):
+    memos, _out, state_path = setup_corpus(tmp_path)
+    revision.refresh(str(memos), None, state_path, str(shorter_memo(tmp_path, "a.txt", CORRECTED)))
+    report = revision.refresh(str(memos), None, state_path,
+                              str(shorter_memo(tmp_path, "b.txt", CORRECTED, LIMIT)))
+    state = load_state(state_path, memos)
+    assert report["added"] == ["S-21"]  # S-18 and S-20 were retired undecided
+    assert not {"S-18", "S-20"} & set(state.stories)
+    assert state.stories["S-19"].quote == CORRECTED

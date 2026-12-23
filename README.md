@@ -86,13 +86,14 @@ A sample revision is in `data/revisions/`.
 
 `python -m policypilot refresh NEW_MEMO` goes further than diff: it replaces
 the memo in `memos/` with the revised file, re-runs the crew, and carries
-human decisions forward by what each story cites, not by story id (ids
-renumber when obligations come and go). A story keeps its approval only when
+human decisions forward by what each story cites. A matched story keeps its id,
+new obligations get new ids and a retired id is not reused, so comments and log
+entries stay with the story they were written about. A story keeps its approval only when
 its source sentence is unchanged and the memo's effective date did not move.
 A reworded sentence or a moved date re-proposes the story for a fresh
 decision, obligations the revision removed retire with their history, and new
 obligations arrive as fresh proposals. Reviewer assignments and dependency
-links travel with each matched story, links remapped to the new ids; a link
+links travel with each matched story; a link
 whose target retired is dropped and logged. Every carry, re-proposal and
 retirement is written to the decision log.
 

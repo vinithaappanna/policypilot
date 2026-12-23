@@ -23,7 +23,7 @@ def build(state, as_of: str, soon_days: int = 45) -> dict:
     g = state.groups()
     # An approved story the critic still rejects can only have got there by
     # override. Reading current state, not old log entries, drops withdrawn
-    # approvals and ids that a memo refresh has since renumbered.
+    # approvals and ids that a memo refresh has since retired.
     overridden = sorted((s for s in g["accepted"] if s.critic["verdict"] == "reject"), key=lambda s: s.id)
     soon, in_effect, declined_coming = [], [], []
     for s in g["accepted"]:

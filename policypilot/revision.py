@@ -1,15 +1,16 @@
 """Revision intake: replace a memo with its new version, re-run the crew, and carry
 human decisions forward.
 
-Decisions are matched to stories by what they cite, not by story id, because
-story ids renumber when obligations come and go. A story keeps its approval
-only when its source sentence is unchanged and the memo's effective date did
-not move. A reworded sentence or a moved date re-proposes the story for a
-fresh decision. Reviewer assignments and dependency links travel with the
-matched story, dependency links remapped to the new story ids; a link whose
-target retired is dropped and logged. Obligations the revision removed retire
-with their history; new ones arrive as fresh proposals. Carries, re-proposals and retirements all
-land in the decision log.
+Decisions are matched to stories by what they cite, not by the id a fresh run
+would give them. A matched story keeps its old id, new obligations get ids never
+used before, and retired ids stay retired, so each story's history stays with it.
+A story keeps its approval only when its source sentence is unchanged and the
+memo's effective date did not move. A reworded sentence or a moved date
+re-proposes the story for a fresh decision. Reviewer assignments and dependency
+links travel with the matched story; a link whose target retired is dropped and
+logged. Obligations the revision removed retire with their history; new ones
+arrive as fresh proposals. Carries, re-proposals and retirements all land in the
+decision log.
 """
 from __future__ import annotations
 
@@ -26,6 +27,27 @@ def _corpus_file(memo_dir, memo_id) -> Path:
         if parse_memo(path.read_text(encoding="utf-8"), source=path.name).id == memo_id:
             return path
     raise MemoError(f"no memo with id {memo_id} in {memo_dir}")
+
+
+def _number(story_id) -> int:
+    digits = story_id.rpartition("-")[2]
+    return int(digits) if digits.isdigit() else 0
+
+
+def _keep_ids(matches, old_state):
+    """A story keeps its id across a refresh, and a retired id is never reused.
+
+    The decision log and reviewer comments are filed by story id, so handing an
+    id to a different obligation would attach one story's history to another.
+    """
+    seen = list(old_state.stories) + [e["story"] for e in old_state.log]
+    last = max((_number(i) for i in seen), default=0)
+    for story, old, _why in sorted(matches, key=lambda m: _number(m[0].id)):
+        if old is None:
+            last += 1
+            story.id = f"S-{last:02d}"
+        else:
+            story.id = old.id
 
 
 def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=None) -> dict:
@@ -45,15 +67,11 @@ def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=Non
     try:
 
         result = pipeline.run(memo_dir, map_path, as_of or DEFAULT_AS_OF)
-        new_state = gate.ReviewState(result.stories, result.memos_by_id, clock or gate._now)
-        new_state.log = list(old_state.log)  # the decision history survives the rebuild
 
         old_by_key = {(s.memo_id, s.sid): s for s in old_state.stories.values()}
         used_old = set()
-        carried, reproposed, added = [], [], []
-        matched = []  # (new story, old story, why) for every carry or re-proposal
-        for sid in new_state.order:
-            s = new_state.stories[sid]
+        matches = []  # (new story, old story or None, why it needs a fresh decision)
+        for s in result.stories:
             old, why = None, None
             for o in old_state.stories.values():  # same obligation, same words
                 if o.id not in used_old and o.memo_id == s.memo_id and o.quote == s.quote:
@@ -63,10 +81,22 @@ def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=Non
                 o = old_by_key.get((s.memo_id, changed_pairs[s.sid]))  # same obligation, reworded
                 if o is not None and o.id not in used_old:
                     old, why = o, "quote changed"
+            if old is not None:
+                used_old.add(old.id)
+            matches.append((s, old, why))
+        _keep_ids(matches, old_state)
+
+        ranked = sorted(result.stories, key=lambda s: (-s.wsjf["score"], _number(s.id)))
+        new_state = gate.ReviewState(ranked, result.memos_by_id, clock or gate._now)
+        new_state.log = list(old_state.log)  # the decision history survives the rebuild
+
+        carried, reproposed, added = [], [], []
+        matched = []  # (new story, old story, why) for every carry or re-proposal
+        for s in ranked:
+            old, why = next((o, w) for n, o, w in matches if n is s)
             if old is None:
                 added.append(s.id)
                 continue
-            used_old.add(old.id)
             matched.append((s, old, why))
             old_status = old_state.status[old.id]
             if why is None:
@@ -74,35 +104,35 @@ def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=Non
                     new_state.status[s.id] = old_status
                     carried.append((s.id, old.id, old_status))
                     new_state.note("refresh", s.id, REVIEWER,
-                                   f"carried {old_status} from {old.id}; source sentence and effective date unchanged")
+                                   f"carried {old_status}; source sentence and effective date unchanged")
             else:
                 reproposed.append((s.id, old.id, old_status, why))
                 if old_status != "proposed":
                     new_state.note("refresh", s.id, REVIEWER,
-                                   f"re-proposed after memo revision (was {old.id}, {old_status}; {why}); "
+                                   f"re-proposed after memo revision (was {old_status}; {why}); "
                                    "needs a fresh decision")
         retired = []
         for old in old_state.stories.values():
             if old.id in used_old:
                 continue
             retired.append((old.id, f"{old.memo_id}#{old.sid}", old_state.status[old.id]))
-            if old_state.status[old.id] != "proposed":
-                new_state.note("refresh", old.id, REVIEWER,
-                               f"retired {old.id} ({old.memo_id}#{old.sid}, was {old_state.status[old.id]}): "
-                               "source sentence removed by the revision")
+            # logged even when undecided: the log is what keeps a retired id from being reused
+            new_state.note("refresh", old.id, REVIEWER,
+                           f"retired {old.id} ({old.memo_id}#{old.sid}, was {old_state.status[old.id]}): "
+                           "source sentence removed by the revision")
 
         # Reviewer metadata follows the story across the rebuild: the assignment is
-        # still who should decide, and dependency links are remapped to the new
-        # story ids. A link whose target retired is dropped, and that is logged.
-        id_map = {old.id: s.id for s, old, _why in matched}
+        # still who should decide, and dependency links stay with the story. A
+        # link whose target retired is dropped, and that is logged.
+        kept = {s.id for s, _old, _why in matched}
         dropped_links = []
         for s, old, _why in matched:
             if old.assignee:
                 s.assignee = old.assignee
             if old.depends_on:
-                s.depends_on = [id_map[d] for d in old.depends_on if d in id_map]
+                s.depends_on = [d for d in old.depends_on if d in kept]
                 for d in old.depends_on:
-                    if d not in id_map:
+                    if d not in kept:
                         dropped_links.append((s.id, d))
                         new_state.note("refresh", s.id, REVIEWER,
                                        f"dropped the dependency on {d}: that story was retired by the revision")
@@ -129,12 +159,11 @@ def render_text(report: dict) -> str:
     if report["carried"]:
         lines.append("Carried over (source sentence and effective date unchanged):")
         for new_id, old_id, status in report["carried"]:
-            same = "" if new_id == old_id else f" (renumbered from {old_id})"
-            lines.append(f"  {new_id} stays {status}{same}")
+            lines.append(f"  {new_id} stays {status}")
     if report["reproposed"]:
         lines.append("Re-proposed after the revision (needs a fresh decision):")
         for new_id, old_id, old_status, why in report["reproposed"]:
-            lines.append(f"  {new_id} (was {old_id}, {old_status}): {why}")
+            lines.append(f"  {new_id} (was {old_status}): {why}")
     if report["retired"]:
         lines.append("Retired by the revision:")
         for old_id, cite, old_status in report["retired"]:

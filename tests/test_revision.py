@@ -193,3 +193,37 @@ def test_retired_ids_are_not_reused_by_a_later_refresh(tmp_path):
     assert report["added"] == ["S-21"]  # S-18 and S-20 were retired undecided
     assert not {"S-18", "S-20"} & set(state.stories)
     assert state.stories["S-19"].quote == CORRECTED
+
+
+def review(memos, out, *args):
+    assert cli.main(["--memos", str(memos), "--out", str(out), *args, "--reviewer", "Vinitha"]) == 0
+
+
+def test_an_approval_keeps_the_text_and_score_that_were_approved(tmp_path):
+    memos, out, state_path = setup_corpus(tmp_path)
+    review(memos, out, "edit", "S-01", "--field", "title", "--value", "Longer appeal window")
+    review(memos, out, "rescore", "S-01", "--set", "job-size=1", "--reason", "config only")
+    approve(memos, out, "S-01")
+    before = load_state(state_path, memos).stories["S-01"]
+    for _ in range(2):  # survives repeated refreshes
+        report = revision.refresh(str(memos), None, state_path, str(V2))
+        state = load_state(state_path, memos)
+        after = state.stories["S-01"]
+        assert state.status["S-01"] == "approved"
+        assert (after.title, after.wsjf) == (before.title, before.wsjf)
+        assert state.order[0] == "S-01"  # ranked by the reviewer's score
+        assert ("S-01", ["title", "job_size"]) in report["kept_changes"]
+    assert "Reviewer edits and scores kept: S-01 (title, job_size)" in revision.render_text(report)
+
+
+def test_changes_to_a_reproposed_story_are_dropped_and_reported_once(tmp_path):
+    memos, out, state_path = setup_corpus(tmp_path)
+    review(memos, out, "edit", "S-18", "--field", "title", "--value", "120 day limit")
+    report = revision.refresh(str(memos), None, state_path, str(V2))
+    state = load_state(state_path, memos)
+    assert state.stories["S-18"].title != "120 day limit"
+    assert report["dropped_changes"] == [("S-18", ["title"])]
+    assert "NOT carried" in revision.render_text(report)
+    assert any(e["story"] == "S-18" and "dropped reviewer changes to title" in e["detail"] for e in state.log)
+    again = revision.refresh(str(memos), None, state_path, str(V2))
+    assert again["dropped_changes"] == [] and again["kept_changes"] == []

@@ -92,7 +92,9 @@ entries stay with the story they were written about. A story keeps its approval 
 its source sentence is unchanged and the memo's effective date did not move.
 A reworded sentence or a moved date re-proposes the story for a fresh
 decision, obligations the revision removed retire with their history, and new
-obligations arrive as fresh proposals. Reviewer assignments and dependency
+obligations arrive as fresh proposals. Reviewer edits and rescores stay on an
+unchanged story, so an approval still refers to what was approved. On a
+re-proposed story they are dropped, logged and listed so you can redo them. Reviewer assignments and dependency
 links travel with each matched story; a link
 whose target retired is dropped and logged. Every carry, re-proposal and
 retirement is written to the decision log.

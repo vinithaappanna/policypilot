@@ -6,7 +6,9 @@ would give them. A matched story keeps its old id, new obligations get ids never
 used before, and retired ids stay retired, so each story's history stays with it.
 A story keeps its approval only when its source sentence is unchanged and the
 memo's effective date did not move. A reworded sentence or a moved date
-re-proposes the story for a fresh decision. Reviewer assignments and dependency
+re-proposes the story for a fresh decision. Reviewer edits and rescores stay on
+an unchanged story, so an approval still refers to what was approved; a
+re-proposed story gets fresh text and score. Reviewer assignments and dependency
 links travel with the matched story; a link whose target retired is dropped and
 logged. Obligations the revision removed retire with their history; new ones
 arrive as fresh proposals. Carries, re-proposals and retirements all land in the
@@ -16,7 +18,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import DEFAULT_AS_OF, diff as memodiff, files, gate, mapper, pipeline
+from . import DEFAULT_AS_OF, critic, diff as memodiff, files, gate, mapper, pipeline
 from .memos import MemoError, load_corpus, parse_memo
 
 REVIEWER = "policypilot (memo refresh)"
@@ -48,6 +50,39 @@ def _keep_ids(matches, old_state):
             story.id = f"S-{last:02d}"
         else:
             story.id = old.id
+
+
+def _reviewer_changes(old, log) -> tuple:
+    """(edited fields, rescored WSJF inputs) still in force on a story.
+
+    Entries before a refresh that re-proposed it or dropped changes no longer apply.
+    """
+    fields, inputs = set(), set()
+    for entry in log:
+        if entry["story"] != old.id:
+            continue
+        action, detail = entry["action"], entry["detail"]
+        if action == "refresh" and detail.startswith(("re-proposed", "dropped reviewer changes")):
+            fields, inputs = set(), set()
+        elif action == "edit":
+            fields.add(detail.partition(":")[0])
+        elif action == "rescore":
+            inputs.update(change.split()[0] for change in detail.partition("; reason:")[0].split(", "))
+    return ([f for f in gate.EDITABLE if f in fields],
+            [k for k in gate.WSJF_INPUTS if k in inputs])
+
+
+def _keep_text_and_score(story, old, fields, inputs, memos_by_id):
+    """Put what the reviewer saw and decided on back onto an unchanged story."""
+    for name in fields:
+        setattr(story, name, getattr(old, name))
+    if old.live_note and "want" not in fields:  # a live rewording is also what was reviewed
+        story.want, story.live_note = old.want, old.live_note
+    if inputs:
+        w = story.wsjf
+        w.update({k: old.wsjf[k] for k in inputs})
+        w["score"] = round((w["business_value"] + w["time_criticality"] + w["risk_reduction"]) / w["job_size"], 2)
+    story.critic = critic.review(story, memos_by_id)
 
 
 def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=None) -> dict:
@@ -86,6 +121,16 @@ def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=Non
             matches.append((s, old, why))
         _keep_ids(matches, old_state)
 
+        kept_changes, dropped_changes = [], []
+        for s, old, why in matches:
+            if old is None:
+                continue
+            fields, inputs = _reviewer_changes(old, old_state.log)
+            if why is None:
+                _keep_text_and_score(s, old, fields, inputs, result.memos_by_id)
+            if fields or inputs:
+                (dropped_changes if why else kept_changes).append((s.id, fields + inputs))
+
         ranked = sorted(result.stories, key=lambda s: (-s.wsjf["score"], _number(s.id)))
         new_state = gate.ReviewState(ranked, result.memos_by_id, clock or gate._now)
         new_state.log = list(old_state.log)  # the decision history survives the rebuild
@@ -121,6 +166,12 @@ def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=Non
                            f"retired {old.id} ({old.memo_id}#{old.sid}, was {old_state.status[old.id]}): "
                            "source sentence removed by the revision")
 
+        for sid, names in kept_changes:
+            new_state.note("refresh", sid, REVIEWER, f"kept reviewer changes to {', '.join(names)}")
+        for sid, names in dropped_changes:
+            new_state.note("refresh", sid, REVIEWER,
+                           f"dropped reviewer changes to {', '.join(names)}: they were made against the old source")
+
         # Reviewer metadata follows the story across the rebuild: the assignment is
         # still who should decide, and dependency links stay with the story. A
         # link whose target retired is dropped, and that is logged.
@@ -147,6 +198,7 @@ def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=Non
         "diff": report_diff, "carried": carried, "reproposed": reproposed,
         "retired": retired, "added": added, "quarantined": result.quarantined,
         "dropped_links": dropped_links,
+        "kept_changes": kept_changes, "dropped_changes": dropped_changes,
         "stories": len(new_state.order),
     }
 
@@ -170,6 +222,12 @@ def render_text(report: dict) -> str:
             lines.append(f"  {old_id} ({cite}, was {old_status})")
     if report["added"]:
         lines.append("New obligations turned into stories: " + ", ".join(report["added"]))
+    if report.get("kept_changes"):
+        lines.append("Reviewer edits and scores kept: " +
+                     "; ".join(f"{sid} ({', '.join(names)})" for sid, names in report["kept_changes"]))
+    if report.get("dropped_changes"):
+        lines.append("Reviewer edits and scores NOT carried (source changed, redo if still wanted): " +
+                     "; ".join(f"{sid} ({', '.join(names)})" for sid, names in report["dropped_changes"]))
     if report.get("dropped_links"):
         lines.append("Dependency links dropped because the target story retired: " +
                      ", ".join(f"{sid} no longer waits on {dep}" for sid, dep in report["dropped_links"]))

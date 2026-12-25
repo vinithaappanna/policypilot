@@ -36,7 +36,7 @@ def test_a_failed_save_keeps_the_previous_state(review, monkeypatch, capsys):
     out = capsys.readouterr()
     assert "No space left" in out.err and "comment recorded" not in out.out
     assert state.read_bytes() == before
-    assert [p.name for p in state.parent.iterdir()] == ["review_state.json"]
+    assert not list(state.parent.glob("*.tmp"))
 
 
 def test_a_failed_first_run_leaves_no_partial_state(tmp_path, monkeypatch):

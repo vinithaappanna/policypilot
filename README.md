@@ -61,6 +61,12 @@ python -m policypilot site      # regenerate docs/index.html
 Use `python -m policypilot --out out-fresh run` for a separate backlog, or
 `refresh` to revise a memo and carry forward eligible decisions.
 
+Commands that change the review state take turns, using a
+`review_state.json.lock` file beside it, so reviewers working on the same
+`--out` directory at the same moment do not overwrite each other's decisions.
+This relies on the file locks of a local disk; do not count on it on a network
+share or synced folder. The Windows path is not tested in CI.
+
 When approving several story IDs at once, if any approval fails validation,
 none of the approvals in that command are saved. The CLI confirms only after
 saving the batch.

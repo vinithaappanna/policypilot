@@ -177,13 +177,17 @@ def digest_md(state, as_of, soon_days=45) -> str:
     return "\n".join(out)
 
 
+def _one_line(text) -> str:
+    return " ".join(text.splitlines())
+
+
 def log_md(state) -> str:
     out = ["# Decision log", ""]
     if not state.log:
         return "\n".join(out + ["_No decisions recorded yet. Nothing is accepted._", ""])
     out += ["| # | When | Action | Story | Reviewer | Detail |", "|---|---|---|---|---|---|"]
     for e in state.log:
-        out.append(f"| {e['seq']} | {e['at']} | {e['action']} | {e['story']} | {e['reviewer']} | {e['detail'].replace('|', '/')} |")
+        out.append(f"| {e['seq']} | {e['at']} | {e['action']} | {e['story']} | {_one_line(e['reviewer'])} | {_one_line(e['detail']).replace('|', '/')} |")
     return "\n".join(out + [""])
 
 
@@ -209,7 +213,7 @@ def log_text(log, ids=None, reviewer=None, last=None) -> str:
         line = f"#{e['seq']} {e['at']}  {e['action']} {e['story']} ({e['reviewer']})"
         if e["detail"]:
             line += f": {e['detail']}"
-        lines.append(line)
+        lines.append(_one_line(line))
     return "\n".join(lines)
 
 

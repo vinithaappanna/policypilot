@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from pathlib import Path
@@ -137,187 +138,197 @@ def _print_eval(report):
     print("  gates: " + ("PASS" if report["passed"] else "FAIL " + ", ".join(report["failures"])))
 
 
+# commands that load the review state, change it and save it again
+UPDATES = ("approve", "reject", "edit", "rescore", "reopen", "withdraw", "comment", "depends", "assign", "refresh")
+
+
 def main(argv=None) -> int:
     args = _parser().parse_args(argv)
     try:
-        if args.cmd == "run":
-            path = _state_path(args.out)
-            already_exists = (f"review state already exists at {path}; choose a new --out directory "
-                              "for a fresh run, or use refresh to revise a memo")
-            if path.exists() or path.is_symlink():
-                raise gate.GateError(already_exists)
-            model = HTTPChatModel() if args.live else None
-            result, state = _fresh(args, model)
-            try:
-                state.save(path, exclusive=True)
-            except FileExistsError:
-                raise gate.GateError(already_exists) from None
-            print(f"{len(result.stories)} stories proposed from {len(result.memos)} memos; nothing is approved yet.")
-            print(f"Saved {path}")
-            _print_groups(state, result)
-        elif args.cmd == "show":
-            state = _loaded(args)
-            if args.ids:
-                for sid in args.ids:
-                    if sid not in state.stories:
-                        raise gate.GateError(f"unknown story {sid}")
-                    print(render.story_card(state.stories[sid], state.status[sid], state.log))
-                    print()
-            else:
-                _print_groups(state)
-        elif args.cmd == "approve":
-            state = _loaded(args)
-            for sid in args.ids:
-                state.approve(sid, args.reviewer, args.override_critic)
-            state.save(_state_path(args.out))
-            for sid in args.ids:
-                print(f"approved {sid} by {args.reviewer.strip()}")
-        elif args.cmd == "reject":
-            state = _loaded(args)
-            state.reject(args.id, args.reviewer, args.reason)
-            state.save(_state_path(args.out))
-            print(f"declined {args.id} by {args.reviewer}")
-        elif args.cmd == "reopen":
-            state = _loaded(args)
-            state.reopen(args.id, args.reviewer, args.reason)
-            state.save(_state_path(args.out))
-            print(f"reopened {args.id}; it awaits review again")
-        elif args.cmd == "withdraw":
-            state = _loaded(args)
-            dependents = state.withdraw(args.id, args.reviewer, args.reason)
-            state.save(_state_path(args.out))
-            print(f"withdrew approval of {args.id}; it awaits review again")
-            if dependents:
-                print(f"still approved but waiting on {args.id}: {', '.join(dependents)}")
-        elif args.cmd == "comment":
-            state = _loaded(args)
-            state.comment(args.id, args.reviewer, args.text)
-            state.save(_state_path(args.out))
-            print(f"comment recorded on {args.id}")
-        elif args.cmd == "depends":
-            state = _loaded(args)
-            if not args.needs and not args.drop:
-                raise gate.GateError("give --needs, --drop, or both")
-            if args.needs:
-                state.depends(args.id, args.reviewer, args.needs)
-            if args.drop:
-                state.undepend(args.id, args.reviewer, args.drop)
-            state.save(_state_path(args.out))
-            deps = state.stories[args.id].depends_on
-            print(f"{args.id} depends on: {', '.join(deps) if deps else 'nothing'}")
-        elif args.cmd == "assign":
-            state = _loaded(args)
-            if args.clear:
-                state.unassign(args.id, args.reviewer)
-                message = f"{args.id} is unassigned"
-            else:
-                state.assign(args.id, args.reviewer, args.to)
-                message = f"assigned {args.id} to {state.stories[args.id].assignee}"
-            state.save(_state_path(args.out))
-            print(message)
-        elif args.cmd == "edit":
-            state = _loaded(args)
-            state.edit(args.id, args.reviewer, args.field, args.value)
-            state.save(_state_path(args.out))
-            print(f"edited {args.id}.{args.field}; critic: {state.stories[args.id].critic['verdict']}")
-        elif args.cmd == "rescore":
-            state = _loaded(args)
-            inputs = {}
-            for item in args.sets:
-                key, sep, value = item.partition("=")
-                if not sep or not value.strip().isdigit():
-                    raise gate.GateError(f"--set takes INPUT=VALUE with a number, got {item!r}")
-                inputs[key.strip().replace("-", "_")] = int(value.strip())
-            state.rescore(args.id, args.reviewer, inputs, args.reason)
-            state.save(_state_path(args.out))
-            w = state.stories[args.id].wsjf
-            shown = ", ".join(f"{k}={w[k]}" for k in gate.WSJF_INPUTS)
-            print(f"rescored {args.id}: WSJF {w['score']} ({shown})")
-        elif args.cmd == "export":
-            result = pipeline.run(args.memos, args.map, args.as_of)
-            state = _loaded(args)
-            out = Path(args.out)
-            (out / "backlog.md").write_text(render.backlog_md(state, result), encoding="utf-8")
-            (out / "traceability.csv").write_text(render.trace_csv(state), encoding="utf-8")
-            (out / "decision_log.md").write_text(render.log_md(state), encoding="utf-8")
-            (out / "sprint_plan.md").write_text(render.plan_md(state, start=result.as_of), encoding="utf-8")
-            (out / "digest.md").write_text(render.digest_md(state, result.as_of), encoding="utf-8")
-            print(f"wrote backlog.md, traceability.csv, decision_log.md, sprint_plan.md, digest.md in {out}")
-        elif args.cmd == "eval":
-            result, _ = _fresh(args)
-            report = evalrun.evaluate(result)
-            _print_eval(report)
-            if "--json" in (argv or sys.argv):
-                print(json.dumps(report, indent=2))
-            return 0 if report["passed"] else 1
-        elif args.cmd == "site":
-            result, state = _fresh(args)
-            report = evalrun.evaluate(result)
-            Path(args.file).parent.mkdir(parents=True, exist_ok=True)
-            Path(args.file).write_text(render.site_html(state, result, report, mapper.load_map(args.map)), encoding="utf-8")
-            print(f"wrote {args.file}")
-        elif args.cmd == "diff":
-            from . import diff as memodiff
-            old = parse_memo(Path(args.old).read_text(encoding="utf-8"), source=args.old)
-            new = parse_memo(Path(args.new).read_text(encoding="utf-8"), source=args.new)
-            print(memodiff.render_text(memodiff.diff_memos(old, new, mapper.load_map(args.map))))
-        elif args.cmd == "plan":
-            state = _loaded(args)
-            g = state.groups()
-            stories, preview = list(g["accepted"]), False
-            if args.include_awaiting:
-                stories += g["awaiting"]  # proposed stories the critic passed
-                preview = True
-            if not stories:
-                print("No accepted stories to plan. Approve some first, or preview with --include-awaiting.")
-            else:
-                print(planner.render_text(
-                    planner.plan(stories, args.capacity, args.sprint_weeks, args.sprints, start=args.as_of),
-                    preview=preview))
-        elif args.cmd == "refresh":
-            report = revision.refresh(args.memos, args.map, _state_path(args.out), args.new_memo, args.as_of)
-            print(revision.render_text(report))
-        elif args.cmd == "ingest":
-            text = pdf.extract_text(args.pdf)
-            head = f"ID: {args.id}\nTitle: {args.title}\nTopic: {args.topic}\n"
-            if args.effective:
-                head += f"Effective: {args.effective}\n"
-            memo_text = head + "---\n" + text
-            memo = parse_memo(memo_text, source=args.pdf)  # validate before writing anything
-            folder = Path(args.memos)
-            existing = {parse_memo(p.read_text(encoding="utf-8"), source=p.name).id
-                        for p in sorted(folder.glob("*.txt"))}
-            if memo.id in existing:
-                raise MemoError(f"memo id {memo.id} is already in the corpus; use refresh for a revision")
-            target = folder / f"{memo.id}.txt"
-            files.write_bytes(target, memo_text.encode("utf-8"), exclusive=True)
-            print(f"wrote {target} ({len(memo.sentences)} sentences) from {args.pdf}")
-            if memo.flagged:
-                held = ", ".join(f"{memo.id}#{sid}" for sid in sorted(memo.flagged))
-                print(f"guard quarantined instruction-like text ({held}); it never becomes work")
-            print("run the crew with: python -m policypilot run")
-        elif args.cmd == "digest":
-            state = _loaded(args)
-            print(digest.render_text(digest.build(state, args.as_of, args.days)))
-        elif args.cmd == "log":
-            state = _loaded(args)
-            for sid in args.ids:
-                if sid not in state.stories:
-                    raise gate.GateError(f"unknown story {sid}")
-            if args.last is not None and args.last < 1:
-                raise gate.GateError("--last must be at least 1")
-            print(render.log_text(state.log, ids=args.ids, reviewer=args.reviewer, last=args.last))
-        elif args.cmd == "coverage":
-            result = pipeline.run(args.memos, args.map, args.as_of)
-            print(coverage.render_text(coverage.build(result, mapper.load_map(args.map))))
-        elif args.cmd == "demo":
-            result, state = _fresh(args)
-            _print_groups(state, result)
-            _print_eval(evalrun.evaluate(result))
-            print("\nNothing is accepted. Approve with: python -m policypilot approve S-01 --reviewer YOUR_NAME")
+        lock = files.locked(_state_path(args.out)) if args.cmd in UPDATES else contextlib.nullcontext()
+        with lock:
+            return _dispatch(args, argv)
     except (MemoError, gate.GateError, ModelError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+
+
+def _dispatch(args, argv) -> int:
+    if args.cmd == "run":
+        path = _state_path(args.out)
+        already_exists = (f"review state already exists at {path}; choose a new --out directory "
+                          "for a fresh run, or use refresh to revise a memo")
+        if path.exists() or path.is_symlink():
+            raise gate.GateError(already_exists)
+        model = HTTPChatModel() if args.live else None
+        result, state = _fresh(args, model)
+        try:
+            state.save(path, exclusive=True)
+        except FileExistsError:
+            raise gate.GateError(already_exists) from None
+        print(f"{len(result.stories)} stories proposed from {len(result.memos)} memos; nothing is approved yet.")
+        print(f"Saved {path}")
+        _print_groups(state, result)
+    elif args.cmd == "show":
+        state = _loaded(args)
+        if args.ids:
+            for sid in args.ids:
+                if sid not in state.stories:
+                    raise gate.GateError(f"unknown story {sid}")
+                print(render.story_card(state.stories[sid], state.status[sid], state.log))
+                print()
+        else:
+            _print_groups(state)
+    elif args.cmd == "approve":
+        state = _loaded(args)
+        for sid in args.ids:
+            state.approve(sid, args.reviewer, args.override_critic)
+        state.save(_state_path(args.out))
+        for sid in args.ids:
+            print(f"approved {sid} by {args.reviewer.strip()}")
+    elif args.cmd == "reject":
+        state = _loaded(args)
+        state.reject(args.id, args.reviewer, args.reason)
+        state.save(_state_path(args.out))
+        print(f"declined {args.id} by {args.reviewer}")
+    elif args.cmd == "reopen":
+        state = _loaded(args)
+        state.reopen(args.id, args.reviewer, args.reason)
+        state.save(_state_path(args.out))
+        print(f"reopened {args.id}; it awaits review again")
+    elif args.cmd == "withdraw":
+        state = _loaded(args)
+        dependents = state.withdraw(args.id, args.reviewer, args.reason)
+        state.save(_state_path(args.out))
+        print(f"withdrew approval of {args.id}; it awaits review again")
+        if dependents:
+            print(f"still approved but waiting on {args.id}: {', '.join(dependents)}")
+    elif args.cmd == "comment":
+        state = _loaded(args)
+        state.comment(args.id, args.reviewer, args.text)
+        state.save(_state_path(args.out))
+        print(f"comment recorded on {args.id}")
+    elif args.cmd == "depends":
+        state = _loaded(args)
+        if not args.needs and not args.drop:
+            raise gate.GateError("give --needs, --drop, or both")
+        if args.needs:
+            state.depends(args.id, args.reviewer, args.needs)
+        if args.drop:
+            state.undepend(args.id, args.reviewer, args.drop)
+        state.save(_state_path(args.out))
+        deps = state.stories[args.id].depends_on
+        print(f"{args.id} depends on: {', '.join(deps) if deps else 'nothing'}")
+    elif args.cmd == "assign":
+        state = _loaded(args)
+        if args.clear:
+            state.unassign(args.id, args.reviewer)
+            message = f"{args.id} is unassigned"
+        else:
+            state.assign(args.id, args.reviewer, args.to)
+            message = f"assigned {args.id} to {state.stories[args.id].assignee}"
+        state.save(_state_path(args.out))
+        print(message)
+    elif args.cmd == "edit":
+        state = _loaded(args)
+        state.edit(args.id, args.reviewer, args.field, args.value)
+        state.save(_state_path(args.out))
+        print(f"edited {args.id}.{args.field}; critic: {state.stories[args.id].critic['verdict']}")
+    elif args.cmd == "rescore":
+        state = _loaded(args)
+        inputs = {}
+        for item in args.sets:
+            key, sep, value = item.partition("=")
+            if not sep or not value.strip().isdigit():
+                raise gate.GateError(f"--set takes INPUT=VALUE with a number, got {item!r}")
+            inputs[key.strip().replace("-", "_")] = int(value.strip())
+        state.rescore(args.id, args.reviewer, inputs, args.reason)
+        state.save(_state_path(args.out))
+        w = state.stories[args.id].wsjf
+        shown = ", ".join(f"{k}={w[k]}" for k in gate.WSJF_INPUTS)
+        print(f"rescored {args.id}: WSJF {w['score']} ({shown})")
+    elif args.cmd == "export":
+        result = pipeline.run(args.memos, args.map, args.as_of)
+        state = _loaded(args)
+        out = Path(args.out)
+        (out / "backlog.md").write_text(render.backlog_md(state, result), encoding="utf-8")
+        (out / "traceability.csv").write_text(render.trace_csv(state), encoding="utf-8")
+        (out / "decision_log.md").write_text(render.log_md(state), encoding="utf-8")
+        (out / "sprint_plan.md").write_text(render.plan_md(state, start=result.as_of), encoding="utf-8")
+        (out / "digest.md").write_text(render.digest_md(state, result.as_of), encoding="utf-8")
+        print(f"wrote backlog.md, traceability.csv, decision_log.md, sprint_plan.md, digest.md in {out}")
+    elif args.cmd == "eval":
+        result, _ = _fresh(args)
+        report = evalrun.evaluate(result)
+        _print_eval(report)
+        if "--json" in (argv or sys.argv):
+            print(json.dumps(report, indent=2))
+        return 0 if report["passed"] else 1
+    elif args.cmd == "site":
+        result, state = _fresh(args)
+        report = evalrun.evaluate(result)
+        Path(args.file).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.file).write_text(render.site_html(state, result, report, mapper.load_map(args.map)), encoding="utf-8")
+        print(f"wrote {args.file}")
+    elif args.cmd == "diff":
+        from . import diff as memodiff
+        old = parse_memo(Path(args.old).read_text(encoding="utf-8"), source=args.old)
+        new = parse_memo(Path(args.new).read_text(encoding="utf-8"), source=args.new)
+        print(memodiff.render_text(memodiff.diff_memos(old, new, mapper.load_map(args.map))))
+    elif args.cmd == "plan":
+        state = _loaded(args)
+        g = state.groups()
+        stories, preview = list(g["accepted"]), False
+        if args.include_awaiting:
+            stories += g["awaiting"]  # proposed stories the critic passed
+            preview = True
+        if not stories:
+            print("No accepted stories to plan. Approve some first, or preview with --include-awaiting.")
+        else:
+            print(planner.render_text(
+                planner.plan(stories, args.capacity, args.sprint_weeks, args.sprints, start=args.as_of),
+                preview=preview))
+    elif args.cmd == "refresh":
+        report = revision.refresh(args.memos, args.map, _state_path(args.out), args.new_memo, args.as_of)
+        print(revision.render_text(report))
+    elif args.cmd == "ingest":
+        text = pdf.extract_text(args.pdf)
+        head = f"ID: {args.id}\nTitle: {args.title}\nTopic: {args.topic}\n"
+        if args.effective:
+            head += f"Effective: {args.effective}\n"
+        memo_text = head + "---\n" + text
+        memo = parse_memo(memo_text, source=args.pdf)  # validate before writing anything
+        folder = Path(args.memos)
+        existing = {parse_memo(p.read_text(encoding="utf-8"), source=p.name).id
+                    for p in sorted(folder.glob("*.txt"))}
+        if memo.id in existing:
+            raise MemoError(f"memo id {memo.id} is already in the corpus; use refresh for a revision")
+        target = folder / f"{memo.id}.txt"
+        files.write_bytes(target, memo_text.encode("utf-8"), exclusive=True)
+        print(f"wrote {target} ({len(memo.sentences)} sentences) from {args.pdf}")
+        if memo.flagged:
+            held = ", ".join(f"{memo.id}#{sid}" for sid in sorted(memo.flagged))
+            print(f"guard quarantined instruction-like text ({held}); it never becomes work")
+        print("run the crew with: python -m policypilot run")
+    elif args.cmd == "digest":
+        state = _loaded(args)
+        print(digest.render_text(digest.build(state, args.as_of, args.days)))
+    elif args.cmd == "log":
+        state = _loaded(args)
+        for sid in args.ids:
+            if sid not in state.stories:
+                raise gate.GateError(f"unknown story {sid}")
+        if args.last is not None and args.last < 1:
+            raise gate.GateError("--last must be at least 1")
+        print(render.log_text(state.log, ids=args.ids, reviewer=args.reviewer, last=args.last))
+    elif args.cmd == "coverage":
+        result = pipeline.run(args.memos, args.map, args.as_of)
+        print(coverage.render_text(coverage.build(result, mapper.load_map(args.map))))
+    elif args.cmd == "demo":
+        result, state = _fresh(args)
+        _print_groups(state, result)
+        _print_eval(evalrun.evaluate(result))
+        print("\nNothing is accepted. Approve with: python -m policypilot approve S-01 --reviewer YOUR_NAME")
     return 0
 
 

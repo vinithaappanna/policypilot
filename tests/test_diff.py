@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -67,3 +68,46 @@ def test_cli_diff_prints_and_errors(capsys, tmp_path):
     out = capsys.readouterr().out
     assert "EFFECTIVE DATE 2027-04-01 -> 2027-05-01" in out and "ADDED" in out and "REMOVED" in out
     assert cli.main(["diff", str(V1), str(tmp_path / "missing.txt")]) == 2
+
+
+HEAD = "ID: TF-2027-02\nTitle: t\nTopic: timely_filing\nEffective: 2027-04-01\n---\n"
+PRO = "Corrected claims for professional services must be received within 60 days."
+INST = "Corrected claims for institutional services must be received within 90 days."
+
+
+def _diff(old, new):
+    return diff.diff_memos(parse_memo(HEAD + old), parse_memo(HEAD + new))
+
+
+def test_a_removed_rule_does_not_take_over_its_unchanged_neighbor():
+    report = _diff(PRO + " " + INST, INST)
+    assert report["unchanged"] == 1
+    assert [(c.kind, c.old.quote) for c in report["changes"]] == [("removed", PRO)]
+
+
+def test_the_closest_wording_wins_whatever_the_memo_order():
+    revised = INST.replace("90", "75")
+    for old in (PRO + " " + INST, INST + " " + PRO):
+        report = _diff(old, revised)
+        found = {(c.kind, c.old.quote) for c in report["changes"]}
+        assert found == {("changed", INST), ("removed", PRO)}
+        changed = next(c for c in report["changes"] if c.kind == "changed")
+        assert changed.number_changes == [("90 days", "75 days")]
+
+
+def test_refresh_keeps_history_on_the_rule_it_was_written_about(tmp_path):
+    memos, out = tmp_path / "memos", tmp_path / "out"
+    memos.mkdir()
+    (memos / "m.txt").write_text(HEAD + PRO + " " + INST, encoding="utf-8")
+    base = ["--memos", str(memos), "--out", str(out)]
+    assert cli.main(base + ["run"]) == 0
+
+    def stories():
+        state = json.loads((out / "review_state.json").read_text(encoding="utf-8"))
+        return {s["quote"]: s["id"] for s in state["stories"]}
+
+    institutional = stories()[INST]
+    revision = tmp_path / "v2.txt"
+    revision.write_text(HEAD + INST.replace("90", "75"), encoding="utf-8")
+    assert cli.main(base + ["refresh", str(revision)]) == 0
+    assert stories() == {INST.replace("90", "75"): institutional}

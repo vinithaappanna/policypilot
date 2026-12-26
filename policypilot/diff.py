@@ -46,23 +46,32 @@ def diff_memos(old, new, system_map=None) -> dict:
     smap = system_map or mapper.load_map()
     olds, news = reader.extract(old), reader.extract(new)
     unmatched_new = list(news)
-    changes, same = [], []
+    unmatched_old, same = [], []
+    # identical wording first, so a similar sentence cannot claim an unchanged one
     for o in olds:
         exact = next((n for n in unmatched_new if n.quote == o.quote), None)
         if exact:
             unmatched_new.remove(exact)
             same.append(exact)
-            continue
-        best, best_r = None, 0.0
-        for n in unmatched_new:
-            r = difflib.SequenceMatcher(None, o.quote.lower(), n.quote.lower()).ratio()
-            if r > best_r:
-                best, best_r = n, r
-        if best is not None and best_r >= SIMILAR:
-            unmatched_new.remove(best)
-            changes.append(Change("changed", o, best, _number_changes(o.quote, best.quote)))
+        else:
+            unmatched_old.append(o)
+    # then the closest pairs first, so memo order does not decide who gets a match
+    scored = sorted(
+        (-difflib.SequenceMatcher(None, o.quote.lower(), n.quote.lower()).ratio(), i, j)
+        for i, o in enumerate(unmatched_old) for j, n in enumerate(unmatched_new)
+    )
+    pairs, taken = {}, set()
+    for negative_ratio, i, j in scored:
+        if -negative_ratio >= SIMILAR and i not in pairs and j not in taken:
+            pairs[i] = unmatched_new[j]
+            taken.add(j)
+    changes = []
+    for i, o in enumerate(unmatched_old):
+        if i in pairs:
+            changes.append(Change("changed", o, pairs[i], _number_changes(o.quote, pairs[i].quote)))
         else:
             changes.append(Change("removed", o, None))
+    unmatched_new = [n for j, n in enumerate(unmatched_new) if j not in taken]
     for n in unmatched_new:
         changes.append(Change("added", None, n))
     for c in changes:

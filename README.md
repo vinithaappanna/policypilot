@@ -86,7 +86,8 @@ Payers revise memos. `python -m policypilot diff OLD NEW` compares two versions
 of one memo (same ID) and lists added, removed and changed obligations, which
 numbers moved (for example `180 days -> 90 days`), whether the effective date
 moved (so stories need re-scoring), the systems touched, and what to do with the
-story. Sentences are matched by wording, so a heavy rewrite shows as removed plus
+story. Identical sentences are matched first, then the closest remaining
+pairs. Sentences are matched by wording, so a heavy rewrite shows as removed plus
 added. Instruction-like sentences in either version are ignored and reported.
 A sample revision is in `data/revisions/`.
 

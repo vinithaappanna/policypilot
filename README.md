@@ -234,5 +234,11 @@ tests/        unit, agent, gate, eval, CLI and live-mode tests
 docs/         generated page (kept in sync by a test)
 ```
 
+Memo text is split into sentences at `.`, `!` and `?`, except after a few
+abbreviations (`e.g.`, `i.e.`, `vs.`, `Dr.`, and `No.` or `Sec.` before a
+number). Other abbreviations can still split a rule, so check the quote on each
+card. If an upgrade changes how a memo splits, `refresh` with the same memo file
+re-reads it; affected stories come back as new proposals.
+
 Add a memo: drop a `.txt` file in `memos/` with `ID`, `Title`, `Topic`, optional
 `Effective` headers, a `---` line, then the memo body.

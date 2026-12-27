@@ -9,10 +9,27 @@ from .guard import scan
 from .models import KINDS, Memo, Sentence
 
 _SPLIT = re.compile(r"(?<=[.!?])\s+")
+# A period after one of these does not end a sentence. Only short, common ones:
+# joining too much would merge two rules, or a rule and an injected line.
+_NEVER_ENDS = re.compile(r"(?:^|[\s(])(?:e\.g|i\.e|vs|cf|Dr|Mr|Mrs|Ms)\.$")
+_BEFORE_NUMBER = re.compile(r"(?:^|[\s(])(?:No|no|approx|Sec|sec)\.$")
 
 
 class MemoError(ValueError):
     pass
+
+
+def split_sentences(text: str) -> list:
+    parts = []
+    for piece in (p.strip() for p in _SPLIT.split(" ".join(text.split()))):
+        if not piece:
+            continue
+        if parts and (_NEVER_ENDS.search(parts[-1])
+                      or (piece[0].isdigit() and _BEFORE_NUMBER.search(parts[-1]))):
+            parts[-1] = f"{parts[-1]} {piece}"
+        else:
+            parts.append(piece)
+    return parts
 
 
 def parse_memo(text: str, source: str = "<memo>") -> Memo:
@@ -39,7 +56,7 @@ def parse_memo(text: str, source: str = "<memo>") -> Memo:
         except ValueError:
             raise MemoError(f"{source}: effective date {effective!r} is not YYYY-MM-DD") from None
     memo = Memo(id=meta["id"], title=meta["title"], topic=meta["topic"], effective=effective)
-    parts = [p.strip() for p in _SPLIT.split(" ".join(body.split())) if p.strip()]
+    parts = split_sentences(body)
     if not parts:
         raise MemoError(f"{source}: memo body is empty")
     for i, part in enumerate(parts, 1):

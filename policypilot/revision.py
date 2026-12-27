@@ -94,8 +94,8 @@ def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=Non
     old_state = gate.ReviewState.load(state_path, {m.id: m for m in old_memos}, clock or gate._now)
     old_memo = next(m for m in old_memos if m.id == new_memo.id)
     report_diff = memodiff.diff_memos(old_memo, new_memo, mapper.load_map(map_path))
-    # sentence ids the diff matched as the same obligation reworded: new sid -> old sid
-    changed_pairs = {c.new.sid: c.old.sid for c in report_diff["changes"] if c.kind == "changed"}
+    # obligations the diff matched as the same one reworded: new sentence id -> old wording
+    changed_pairs = {c.new.sid: c.old.quote for c in report_diff["changes"] if c.kind == "changed"}
 
     original = target.read_bytes()
     files.write_bytes(target, text.encode("utf-8"))  # the corpus now holds the revision
@@ -103,7 +103,7 @@ def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=Non
 
         result = pipeline.run(memo_dir, map_path, as_of or DEFAULT_AS_OF)
 
-        old_by_key = {(s.memo_id, s.sid): s for s in old_state.stories.values()}
+        old_by_quote = {(s.memo_id, s.quote): s for s in old_state.stories.values()}
         used_old = set()
         matches = []  # (new story, old story or None, why it needs a fresh decision)
         for s in result.stories:
@@ -113,7 +113,7 @@ def refresh(memo_dir, map_path, state_path, new_memo_path, as_of=None, clock=Non
                     old, why = o, (None if o.effective == s.effective else "effective date moved")
                     break
             if old is None and s.memo_id == new_memo.id and s.sid in changed_pairs:
-                o = old_by_key.get((s.memo_id, changed_pairs[s.sid]))  # same obligation, reworded
+                o = old_by_quote.get((s.memo_id, changed_pairs[s.sid]))  # same obligation, reworded
                 if o is not None and o.id not in used_old:
                     old, why = o, "quote changed"
             if old is not None:

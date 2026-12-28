@@ -240,5 +240,11 @@ number). Other abbreviations can still split a rule, so check the quote on each
 card. If an upgrade changes how a memo splits, `refresh` with the same memo file
 re-reads it; affected stories come back as new proposals.
 
+`python -m policypilot coverage` also lists every sentence that became no
+story (quarantined ones excluded). The reader only recognizes set wording such
+as "must", "shall" or "will be denied", so a rule written as "may not bill" is
+passed over. Sentences with wording like that are marked `CHECK` and listed
+first. The mark is a keyword hint, not a judgment, and it creates no story.
+
 Add a memo: drop a `.txt` file in `memos/` with `ID`, `Title`, `Topic`, optional
 `Effective` headers, a `---` line, then the memo body.

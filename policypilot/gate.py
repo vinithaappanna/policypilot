@@ -74,6 +74,9 @@ class ReviewState:
             raise GateError(f"{sid} is already {self.status[sid]}")
         self.status[sid] = "declined"
         self._log("reject", sid, reviewer, reason.strip())
+        # these can no longer be planned until the link is dropped or sid reopened
+        return [i for i in self.order
+                if self.status[i] != "declined" and sid in self.stories[i].depends_on]
 
     def edit(self, sid, reviewer, field_name, value):
         reviewer = self._need_reviewer(reviewer)

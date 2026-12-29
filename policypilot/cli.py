@@ -188,9 +188,12 @@ def _dispatch(args, argv) -> int:
             print(f"approved {sid} by {args.reviewer.strip()}")
     elif args.cmd == "reject":
         state = _loaded(args)
-        state.reject(args.id, args.reviewer, args.reason)
+        dependents = state.reject(args.id, args.reviewer, args.reason)
         state.save(_state_path(args.out))
-        print(f"declined {args.id} by {args.reviewer}")
+        print(f"declined {args.id} by {args.reviewer.strip()}")
+        if dependents:
+            print(f"still waiting on {args.id}: {', '.join(dependents)}; "
+                  f"drop the link with depends --drop {args.id}, or reopen {args.id}")
     elif args.cmd == "reopen":
         state = _loaded(args)
         state.reopen(args.id, args.reviewer, args.reason)

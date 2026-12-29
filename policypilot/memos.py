@@ -33,7 +33,8 @@ def split_sentences(text: str) -> list:
 
 
 def parse_memo(text: str, source: str = "<memo>") -> Memo:
-    head, sep, body = text.replace("\r\n", "\n").partition("\n---\n")
+    # Windows editors often start a UTF-8 file with a byte order mark
+    head, sep, body = text.removeprefix("\ufeff").replace("\r\n", "\n").partition("\n---\n")
     if not sep:
         raise MemoError(f"{source}: missing '---' line between header and body")
     meta = {}

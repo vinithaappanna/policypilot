@@ -182,6 +182,9 @@ line per entry: sequence, time, action, story, reviewer and detail. Give it
 story ids to see one story's history, `--reviewer` to see one person's
 activity, or `--last N` for just the newest entries.
 
+Declining a story that others depend on prints their ids. They cannot be
+planned until you drop the link or reopen the declined story.
+
 `python -m policypilot depends` declares that one story needs others to finish
 first. Cycles, self-dependencies and dependencies on declined stories are
 rejected, and every link is logged. The sprint planner then schedules a story

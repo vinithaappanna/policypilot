@@ -79,6 +79,8 @@ leave a `.tmp` file behind, and one killed during a `refresh` or `ingest` can
 skip that cleanup, so keep the memos under version control.
 
 Each story in `traceability.csv` links memo sentence, story, rules and systems.
+Memo text is untrusted, so a cell that would start a spreadsheet formula (`=`,
+`+`, `-`, `@`) is written with a leading apostrophe.
 
 ## Memo diff
 

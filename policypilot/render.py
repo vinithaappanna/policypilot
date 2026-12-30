@@ -23,8 +23,10 @@ def _line(story):
 
 def backlog_md(state, result) -> str:
     g = state.groups()
+    # the date the saved scores were computed on, which export's --as-of does not change
+    scored = sorted({s.wsjf["as_of"] for s in state.stories.values() if s.wsjf})
     out = ["# Backlog", "", f"_{DISCLAIMER}_", "",
-           f"Scored as of {result.as_of}. WSJF = (business value + time criticality + risk reduction) / job size, "
+           f"Scored as of {', '.join(scored) or result.as_of}. WSJF = (business value + time criticality + risk reduction) / job size, "
            "on an invented 1 to 13 scale.", ""]
     titles = [
         ("accepted", "Accepted (approved by a named reviewer)"),
@@ -56,12 +58,19 @@ def trace_rows(state):
     return rows
 
 
+def _plain_cell(value):
+    """Keep a spreadsheet from running memo text as a formula."""
+    if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + value
+    return value
+
+
 def trace_csv(state) -> str:
     buf = io.StringIO()
     fields = ["memo", "sentence", "quote", "story", "kind", "rules", "systems", "wsjf", "critic", "status"]
     w = csv.DictWriter(buf, fieldnames=fields, lineterminator="\n")
     w.writeheader()
-    w.writerows(trace_rows(state))
+    w.writerows({k: _plain_cell(v) for k, v in row.items()} for row in trace_rows(state))
     return buf.getvalue()
 
 

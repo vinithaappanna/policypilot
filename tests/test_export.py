@@ -1,6 +1,7 @@
 """Exported files must be safe to open and honest about their dates."""
 import csv
 import io
+import json
 from pathlib import Path
 
 import pytest
@@ -30,3 +31,18 @@ def test_backlog_reports_when_the_scores_were_computed(tmp_path):
     assert cli.main(["--out", out, "--as-of", "2027-03-01", "export"]) == 0
     text = (Path(out) / "backlog.md").read_text(encoding="utf-8")
     assert "Scored as of 2027-01-15." in text and "2027-03-01" not in text.splitlines()[4]
+
+
+def test_eval_json_prints_a_parseable_report(capsys):
+    assert cli.main(["eval", "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["passed"] is True and "metrics" in report
+
+
+def test_a_multiline_edit_stays_on_one_line_in_the_backlog(tmp_path):
+    out = cli_run(tmp_path)
+    assert cli.main(["--out", out, "edit", "S-01", "--reviewer", "V", "--field", "title",
+                     "--value", "  Longer\nappeal   window "]) == 0
+    assert cli.main(["--out", out, "export"]) == 0
+    text = (Path(out) / "backlog.md").read_text(encoding="utf-8")
+    assert "Longer appeal window\n" in text

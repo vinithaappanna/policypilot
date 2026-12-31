@@ -72,7 +72,8 @@ def _parser():
     dest.add_argument("--to", help="who should review it")
     dest.add_argument("--clear", action="store_true", help="remove the assignment")
     sub.add_parser("export", help="write backlog.md, traceability.csv and decision_log.md")
-    sub.add_parser("eval", help="score against the gold answers; exit 1 if a gate fails")
+    ev = sub.add_parser("eval", help="score against the gold answers; exit 1 if a gate fails")
+    ev.add_argument("--json", action="store_true", help="print the full report as JSON only")
     s = sub.add_parser("site", help="write the static HTML page")
     s.add_argument("--file", default=str(mapper.ROOT / "docs" / "index.html"))
     d = sub.add_parser("diff", help="compare two versions of one memo and list what the backlog must change")
@@ -263,9 +264,10 @@ def _dispatch(args, argv) -> int:
     elif args.cmd == "eval":
         result, _ = _fresh(args)
         report = evalrun.evaluate(result)
-        _print_eval(report)
-        if "--json" in (argv or sys.argv):
+        if args.json:
             print(json.dumps(report, indent=2))
+        else:
+            _print_eval(report)
         return 0 if report["passed"] else 1
     elif args.cmd == "site":
         result, state = _fresh(args)

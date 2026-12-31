@@ -87,10 +87,11 @@ class ReviewState:
             raise GateError(f"{sid} is already {self.status[sid]}")
         if not value.strip():
             raise GateError("new value is empty")
+        value = " ".join(value.split())  # one line: exports put each field on its own row
         old = getattr(story, field_name)
-        setattr(story, field_name, value.strip())
+        setattr(story, field_name, value)
         story.critic = critic.review(story, self.memos_by_id)  # edits get re-checked
-        self._log("edit", sid, reviewer, f"{field_name}: {old!r} -> {value.strip()!r}; critic {story.critic['verdict']}")
+        self._log("edit", sid, reviewer, f"{field_name}: {old!r} -> {value!r}; critic {story.critic['verdict']}")
 
     def rescore(self, sid, reviewer, inputs, reason):
         """Change a story's WSJF inputs with a logged reason, and re-rank the backlog.

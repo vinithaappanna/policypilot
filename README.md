@@ -49,6 +49,7 @@ python -m policypilot depends S-12 --reviewer "Your Name" --needs S-05   # S-12 
 python -m policypilot assign S-03 --reviewer "Your Name" --to "Priya"   # route it to its reviewer
 python -m policypilot log S-03   # its decision history; no ids prints the whole log
 python -m policypilot eval      # score against the gold answers; exit 1 if a gate fails
+python -m policypilot eval --json   # the same report as JSON, for scripts and CI
 python -m policypilot diff memos/TF-2027-02.txt data/revisions/TF-2027-02.v2.txt   # what changed between two versions of a memo
 python -m policypilot ingest payer-memo.pdf --id PA-2027-09 --title "Prior auth update" --topic prior_auth --effective 2027-03-01
 python -m policypilot refresh data/revisions/TF-2027-02.v2.txt   # intake the revision, carry decisions by citation

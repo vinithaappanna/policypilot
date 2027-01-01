@@ -182,7 +182,7 @@ until you export again.
 
 `python -m policypilot log` prints the decision log itself, oldest first, one
 line per entry: sequence, time, action, story, reviewer and detail. Give it
-story ids to see one story's history, `--reviewer` to see one person's
+story ids to see one story's history, `--reviewer` (any capitalization) to see one person's
 activity, or `--last N` for just the newest entries.
 
 Declining a story that others depend on prints their ids. They cannot be

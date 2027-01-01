@@ -42,11 +42,11 @@ def build(state, as_of: str, soon_days: int = 45) -> dict:
     for bucket in (soon, in_effect, declined_coming):
         bucket.sort(key=lambda t: (t[1], t[0].id))
     sprint_plan = planner.plan(g["accepted"], start=as_of) if g["accepted"] else None
-    owners = {}
-    for s in g["awaiting"] + g["blocked"]:
+    owners = {}  # "Priya" and "priya" are one person; the first spelling by story id is shown
+    for s in sorted(g["awaiting"] + g["blocked"], key=lambda s: s.id):
         if s.assignee:
-            owners.setdefault(s.assignee, []).append(s)
-    assignments = sorted((name, sorted(v, key=lambda s: s.id)) for name, v in owners.items())
+            owners.setdefault(s.assignee.casefold(), (s.assignee, []))[1].append(s)
+    assignments = [owners[key] for key in sorted(owners)]
     return {
         "as_of": as_of,
         "soon_days": soon_days,

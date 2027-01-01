@@ -211,7 +211,8 @@ def log_text(log, ids=None, reviewer=None, last=None) -> str:
         keep = set(ids)
         entries = [e for e in entries if e["story"] in keep]
     if reviewer:
-        entries = [e for e in entries if e["reviewer"] == reviewer.strip()]
+        wanted = reviewer.strip().casefold()
+        entries = [e for e in entries if e["reviewer"].casefold() == wanted]
     if last is not None:
         entries = entries[-last:]
     if not entries:

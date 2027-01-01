@@ -14,6 +14,8 @@ from .models import Story
 
 EDITABLE = ("title", "want", "benefit")
 
+STATUSES = ("proposed", "approved", "declined")
+
 WSJF_INPUTS = ("business_value", "time_criticality", "risk_reduction", "job_size")
 
 
@@ -283,6 +285,10 @@ class ReviewState:
             state = cls(stories, memos_by_id, clock)
             state.status = dict(data["status"])
             state.log = list(data["log"])
+            # a hand-edited or merged file must not fail later, or drop a story unnoticed
+            if (len(state.stories) != len(stories) or set(state.status) != set(state.stories)
+                    or any(v not in STATUSES for v in state.status.values())):
+                raise ValueError("stories and statuses do not match")
         except FileNotFoundError:
             raise GateError(f"no review state at {path}; run `python -m policypilot run` first") from None
         except (KeyError, TypeError, ValueError):
